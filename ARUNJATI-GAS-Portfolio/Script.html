@@ -1,0 +1,2658 @@
+<script>
+      var state = {
+        token: "",
+        options: null,
+        currentPage: "dashboard",
+        kos: [],
+        kamar: [],
+        penghuni: [],
+        pembayaran: [],
+        masa: [],
+      };
+      var NAV = [
+        { id: "dashboard", label: "Dashboard", icon: "⌂" },
+        { id: "kos", label: "Data Kos", icon: "🏠" },
+        { id: "kamar", label: "Kamar", icon: "▦" },
+        { id: "penghuni", label: "Penghuni", icon: "👤" },
+        { id: "pembayaran", label: "Pembayaran", icon: "💳" },
+        { id: "piutang", label: "Piutang", icon: "▤" },
+        { id: "masa", label: "Masa Sewa", icon: "⏳" },
+        { id: "pemasukan", label: "Pemasukan", icon: "↗" },
+        { id: "pengeluaran", label: "Pengeluaran", icon: "↘" },
+        { id: "kategori", label: "Kategori", icon: "⚙" },
+        { id: "laporan", label: "Laporan", icon: "▤" },
+        { id: "settings", label: "Pengaturan", icon: "⚙" },
+        { id: "log", label: "Aktivitas", icon: "◷" },
+      ];
+      var TITLE = {
+        dashboard: ["Dashboard", "Ringkasan kondisi kos hari ini."],
+        kos: ["Data Kos", "Kelola semua kos dalam satu database."],
+        kamar: ["Data Kamar", "Tarif, status dan penghuni per kamar."],
+        penghuni: ["Data Penghuni", "Kelola penghuni aktif dan riwayat."],
+        pembayaran: ["Pembayaran", "Catat dan cek masa sewa penghuni."],
+        piutang: ["Piutang", "Pantau tagihan belum lunas dan sisa DP."],
+        masa: ["Masa Sewa", "Pantau masa sewa dan jatuh tempo."],
+        pemasukan: ["Pemasukan", "Pemasukan manual dan pemasukan sewa otomatis."],
+        pengeluaran: ["Pengeluaran", "Catat biaya operasional kos."],
+        kategori: ["Kategori", "Atur kategori pemasukan dan pengeluaran."],
+        laporan: ["Laporan", "Filter, lihat, ekspor CSV atau PDF."],
+        settings: ["Pengaturan", "Atur aplikasi, reminder dan Security Key."],
+        log: ["Aktivitas", "Riwayat aktivitas sistem."],
+      };
+      function $(id) {
+        return document.getElementById(id);
+      }
+      function esc(v) {
+        return String(v == null ? "" : v)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+      function rp(n) {
+        n = Number(n) || 0;
+        return "Rp " + Math.round(n).toLocaleString("id-ID");
+      }
+      function showLoading(v) {
+        $("loading").classList.toggle("show", !!v);
+      }
+      function toast(msg, type) {
+        var d = document.createElement("div");
+        d.className = "toast " + (type || "");
+        d.textContent = msg;
+        $("toastWrap").appendChild(d);
+        setTimeout(function () {
+          if (d.parentNode) d.parentNode.removeChild(d);
+        }, 3200);
+      }
+      // Cache hanya di memori sesi; data penghuni tidak disimpan ke localStorage.
+      var CACHE_TTL = 5 * 60 * 1000;
+      var dataCache = Object.create(null),
+        dataPending = Object.create(null);
+      var dataRevision = Object.create(null),
+        sessionRevision = 0;
+      var requestQueue = [],
+        activeRequests = 0,
+        blockingRequests = 0;
+      var searchTimers = Object.create(null),
+        pageRequests = Object.create(null);
+      var LIST_ACTIONS = [
+        "getKos",
+        "getKamar",
+        "getPenghuni",
+        "getPembayaran",
+        "getMasaSewa",
+        "getPemasukan",
+        "getPengeluaran",
+        "getKategori",
+      ];
+      var CACHE_ACTIONS = LIST_ACTIONS.concat([
+        "getDashboard",
+        "getSearchIndex",
+        "getPiutang",
+        "getPembayaranPenghuni",
+        "getOptions",
+        "getSettings",
+        "getLogAktivitas",
+        "getLaporan",
+      ]);
+      var PAGE_ACTION = {
+        dashboard: "getDashboard",
+        kos: "getKos",
+        kamar: "getKamar",
+        penghuni: "getPenghuni",
+        pembayaran: "getPembayaran",
+        piutang: "getPiutang",
+        masa: "getMasaSewa",
+        pemasukan: "getPemasukan",
+        pengeluaran: "getPengeluaran",
+        kategori: "getKategori",
+        settings: "getSettings",
+        log: "getLogAktivitas",
+        laporan: "getLaporan",
+      };
+      var ACTION_PAGE = {};
+      Object.keys(PAGE_ACTION).forEach(function (page) {
+        ACTION_PAGE[PAGE_ACTION[page]] = page;
+      });
+      var WRITE_DEPENDENCIES = {
+        saveKos: [
+          "getKos",
+          "getKamar",
+          "getPenghuni",
+          "getPembayaran",
+          "getMasaSewa",
+          "getPemasukan",
+          "getPengeluaran",
+          "getKategori",
+        ],
+        deleteKos: [
+          "getKos",
+          "getKamar",
+          "getPenghuni",
+          "getPembayaran",
+          "getMasaSewa",
+          "getPemasukan",
+          "getPengeluaran",
+          "getKategori",
+        ],
+        saveKamar: ["getKos", "getKamar", "getPenghuni", "getPembayaran", "getMasaSewa"],
+        deleteKamar: ["getKos", "getKamar", "getPenghuni", "getPembayaran", "getMasaSewa"],
+        savePenghuni: ["getKos", "getKamar", "getPenghuni", "getPembayaran", "getMasaSewa"],
+        setPenghuniKeluar: ["getKos", "getKamar", "getPenghuni", "getPembayaran", "getMasaSewa"],
+        uploadKtp: ["getPenghuni"],
+        deleteKtp: ["getPenghuni"],
+        deletePenghuni: ["getKos","getPenghuni","getKamar","getMasaSewa"],
+        createKos: ["getKos","getKamar","getPenghuni"],
+        savePembayaran: [
+          "getKos",
+          "getKamar",
+          "getPenghuni",
+          "getPembayaran",
+          "getMasaSewa",
+          "getPemasukan",
+        ],
+        voidPembayaran: [
+          "getKos",
+          "getKamar",
+          "getPenghuni",
+          "getPembayaran",
+          "getMasaSewa",
+          "getPemasukan",
+        ],
+        bayarTagihan: ["getPembayaran", "getPemasukan", "getMasaSewa", "getKamar"],
+        pulihkanPemasukanPembayaran: ["getPembayaran", "getPemasukan", "getMasaSewa", "getKamar"],
+        lunasiDpPembayaran: ["getPembayaran", "getPemasukan", "getMasaSewa", "getKamar", "getDashboard"],
+        deletePembayaran: ["getPembayaran", "getPemasukan", "getMasaSewa", "getKamar", "getDashboard"],
+        perpanjangMasaSewa: ["getPembayaran", "getPemasukan", "getMasaSewa", "getKamar", "getPenghuni", "getKos"],
+        deleteRiwayatPindah: ["getLogAktivitas"],
+        hapusPenghuniSalahInput: ["getKos", "getKamar", "getPenghuni", "getPembayaran", "getMasaSewa", "getPemasukan", "getDashboard"],
+        savePemasukan: ["getPemasukan"],
+        deletePemasukan: ["getPemasukan"],
+        savePengeluaran: ["getPengeluaran"],
+        deletePengeluaran: ["getPengeluaran"],
+        pindahKamar: ["getKos", "getPenghuni", "getKamar", "getMasaSewa", "getDashboard", "getLogAktivitas"],
+        saveKategori: ["getKategori", "getOptions"],
+        deleteKategori: ["getKategori", "getOptions"],
+        saveSettings: ["getSettings", "getKos", "getKamar", "getPenghuni", "getMasaSewa"],
+        backupDatabase: [],
+        changeSecurityKey: [],
+      };
+      function cloneData(data) {
+        return data == null ? data : JSON.parse(JSON.stringify(data));
+      }
+      function cacheKey(action, payload) {
+        return action + "|" + JSON.stringify(payload || {});
+      }
+      function readPayload(action, payload) {
+        if (LIST_ACTIONS.indexOf(action) < 0) return payload || {};
+        // Code.gs mengecualikan penghuni ARSIP pada query default.
+        return action === "getPenghuni" && payload.status === "ARSIP" ? { status: "ARSIP" } : {};
+      }
+      function isoToId(s) {
+        var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ""));
+        return m ? m[3] + "-" + m[2] + "-" + m[1] : String(s || "");
+      }
+      function idToIso(s) {
+        s = String(s || "")
+          .trim()
+          .replace(/\//g, "-");
+        var m = /^(\d{2})-(\d{2})-(\d{4})$/.exec(s);
+        return m ? m[3] + "-" + m[2] + "-" + m[1] : s;
+      }
+      function localDate() {
+        return isoToId(
+          new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Jakarta" }).format(new Date()),
+        );
+      }
+      function maskDateInput(el) {
+        var v = String(el.value || "")
+          .replace(/\D/g, "")
+          .slice(0, 8);
+        if (v.length > 4) v = v.slice(0, 2) + "-" + v.slice(2, 4) + "-" + v.slice(4);
+        else if (v.length > 2) v = v.slice(0, 2) + "-" + v.slice(2);
+        el.value = v;
+      }
+      function initDateInputs(root) {
+        (root || document).querySelectorAll(".date-id").forEach(function (el) {
+          if (el.dataset.dateReady) return;
+          el.dataset.dateReady = "1";
+          el.addEventListener("input", function () {
+            maskDateInput(el);
+          });
+          el.addEventListener("blur", function () {
+            if (el.value && !/^\d{2}-\d{2}-\d{4}$/.test(el.value)) {
+              toast("Tanggal gunakan DD-MM-YYYY", "error");
+            }
+          });
+        });
+      }
+
+      function clearDataCache() {
+        sessionRevision++;
+        dataCache = Object.create(null);
+        dataPending = Object.create(null);
+        dataRevision = Object.create(null);
+        pageRequests = Object.create(null);
+        Object.keys(searchTimers).forEach(function (key) {
+          clearTimeout(searchTimers[key]);
+        });
+        searchTimers = Object.create(null);
+        state.options = null;
+        state.kos = [];
+        state.kamar = [];
+        state.penghuni = [];
+        state.pembayaran = [];
+        state.piutang = [];
+        paymentPage = 1;
+        state.masa = [];
+        state.kat = [];
+        document.querySelectorAll(".table tbody").forEach(function (el) {
+          el.innerHTML = "";
+        });
+        $("reportSummary").innerHTML = "";
+      }
+      function invalidateData(actions) {
+        actions.forEach(function (action) {
+          dataRevision[action] = (dataRevision[action] || 0) + 1;
+          Object.keys(dataCache).forEach(function (key) {
+            if (key.indexOf(action + "|") === 0) delete dataCache[key];
+          });
+          Object.keys(dataPending).forEach(function (key) {
+            if (key.indexOf(action + "|") === 0) delete dataPending[key];
+          });
+        });
+      }
+      function updateRequestStatus() {
+        showLoading(blockingRequests > 0);
+        var count = activeRequests + requestQueue.length;
+        $("dataStatus").textContent = count ? "Memuat data…" : "";
+        $("dataStatus").classList.toggle("hidden", !count);
+      }
+      function pumpRequests() {
+        // Dua panggilan sekaligus; preload tidak memenuhi antrean Apps Script.
+        while (activeRequests < 2 && requestQueue.length) {
+          var job = requestQueue.shift();
+          if (job.session !== sessionRevision) {
+            job.resolve({ discarded: true });
+            continue;
+          }
+          activeRequests++;
+          updateRequestStatus();
+          (function (task) {
+            var complete = false;
+            function finish(result) {
+              if (complete) return;
+              complete = true;
+              activeRequests--;
+              task.resolve(task.session === sessionRevision ? result : { discarded: true });
+              updateRequestStatus();
+              pumpRequests();
+            }
+            try {
+              google.script.run
+                .withSuccessHandler(finish)
+                .withFailureHandler(function (err) {
+                  finish({
+                    success: false,
+                    message: err && err.message ? err.message : "Gagal memanggil server",
+                  });
+                })
+                .apiRequest({ action: task.action, token: task.token, payload: task.payload });
+            } catch (err) {
+              finish({ success: false, message: err.message || "Gagal memanggil server" });
+            }
+          })(job);
+        }
+        updateRequestStatus();
+      }
+      function cancelQueuedBackgroundRequests() {
+        var kept = [];
+        for (var i = 0; i < requestQueue.length; i++) {
+          if (requestQueue[i].background) {
+            requestQueue[i].resolve({ discarded: true });
+          } else kept.push(requestQueue[i]);
+        }
+        requestQueue = kept;
+      }
+      function serverRequest(action, payload, background) {
+        if (!background) cancelQueuedBackgroundRequests();
+        var promise = new Promise(function (resolve) {
+          var task = {
+            action: action,
+            payload: payload,
+            token: state.token || "",
+            session: sessionRevision,
+            resolve: resolve,
+            background: !!background,
+          };
+          if (background) requestQueue.push(task);
+          else requestQueue.unshift(task);
+        });
+        pumpRequests();
+        return promise;
+      }
+      function cacheFresh(action, stored) {
+        var ttl = action === "getOptions" ? CACHE_TTL : 60000;
+        return stored && Date.now()-stored.time < ttl && stored.day===localDate();
+      }
+      function simpanCache(action,payload,data) {
+        dataCache[cacheKey(action,payload)]={data:cloneData(data),time:Date.now(),day:localDate()};
+        var keys=Object.keys(dataCache);
+        if(keys.length>40)delete dataCache[keys[0]];
+        if(action==="getKos"){
+          state.kos=cloneData(data)||[];
+          ["roomKosFilter","tenantKosFilter","payKosFilter","masaKosFilter","incKosFilter","expKosFilter","reportKos","piutangKosFilter"].forEach(function(id){fillKosSelect(id,true);});
+        }
+        if(action==="getOptions")state.options=cloneData(data);
+      }
+      function fetchData(action, payload, background) {
+        var key = cacheKey(action, payload),
+          stored = dataCache[key];
+        if (cacheFresh(action,stored))
+          return Promise.resolve({ success: true, data: cloneData(stored.data) });
+        if (dataPending[key]) return dataPending[key];
+        var rev = dataRevision[action] || 0,
+          session = sessionRevision;
+        var pending = serverRequest(action, payload, background).then(function (res) {
+          if (dataPending[key] === pending) delete dataPending[key];
+          if (session !== sessionRevision || rev !== (dataRevision[action] || 0))
+            return { discarded: true };
+          if (res && res.success) {
+            // Rapikan bentuk respons tanpa mengubah Code.gs.
+            if (action === "getPembayaran" && !Array.isArray(res.data))
+              res.data = (res.data && res.data.items) || [];
+            simpanCache(action,payload,res.data);
+          }
+          return res;
+        });
+        dataPending[key] = pending;
+        return pending;
+      }
+      function filterData(action, data, filter) {
+        if (LIST_ACTIONS.indexOf(action) < 0) return cloneData(data);
+        var source = Array.isArray(data) ? data : (data && data.items) || [];
+        var q = String(filter.q || "")
+          .trim()
+          .toLowerCase();
+        var fields =
+          {
+            getKos: ["namaKos", "alamat", "nomorKontak", "catatan"],
+            getKamar: ["nomorKamar", "namaPenghuni", "namaKos", "catatan"],
+            getPenghuni: ["nama", "nomorHp", "nomorKamar", "namaKos", "catatan"],
+            getPembayaran: ["id", "namaPenghuni", "nomorKamar", "namaKos", "catatan"],
+            getPemasukan: ["keterangan", "kategori", "namaKos", "catatan"],
+            getPengeluaran: ["keterangan", "kategori", "namaKos", "catatan"],
+          }[action] || [];
+        var items = source.filter(function (row) {
+          var kosId = action === "getKos" ? row.id : row.kosId;
+          if (filter.kosId && kosId !== filter.kosId) return false;
+          if (filter.kamarId && row.kamarId !== filter.kamarId) return false;
+          if (
+            filter.penghuniId &&
+            row.penghuniId !== filter.penghuniId &&
+            row.id !== filter.penghuniId
+          )
+            return false;
+          if (
+            filter.status &&
+            (action === "getPembayaran" ? row.statusPembayaran : row.status) !== filter.status
+          )
+            return false;
+          if (filter.statusMasaSewa && row.statusMasaSewa !== filter.statusMasaSewa) return false;
+          if (filter.jenis && row.jenis !== filter.jenis) return false;
+          var date = action === "getPembayaran" ? row.tanggalPembayaran : row.tanggal;
+          var dateIso = idToIso(date),
+            fromIso = idToIso(filter.tanggalMulai),
+            toIso = idToIso(filter.tanggalAkhir);
+          if (fromIso && (!dateIso || dateIso < fromIso)) return false;
+          if (toIso && (!dateIso || dateIso > toIso)) return false;
+          return (
+            !q ||
+            fields.some(function (field) {
+              return (
+                String(row[field] || "")
+                  .toLowerCase()
+                  .indexOf(q) >= 0
+              );
+            })
+          );
+        });
+        if (action === "getPemasukan" || action === "getPengeluaran")
+          return {
+            items: cloneData(items),
+            total:
+              Math.round(
+                items.reduce(function (sum, row) {
+                  return sum + (Number(row.nominal) || 0);
+                }, 0) * 100,
+              ) / 100,
+          };
+        if (action === "getMasaSewa") {
+          var result = cloneData(data) || {};
+          result.items = cloneData(items);
+          result.total = items.length;
+          ["aman", "mendekati", "terlambat", "belumAdaSewa"].forEach(function (name, i) {
+            result[name] = items.filter(function (row) {
+              return row.statusMasaSewa === ["AMAN", "MENDEKATI", "TERLAMBAT", "BELUM_ADA_SEWA"][i];
+            }).length;
+          });
+          return result;
+        }
+        return cloneData(items);
+      }
+      function apiRequest(action, payload, cb, config) {
+        payload = payload || {};
+        config = config || {};
+        var read = CACHE_ACTIONS.indexOf(action) >= 0,
+          session = sessionRevision;
+        var blocking = config.blocking !== undefined ? config.blocking : !read;
+        var page = ACTION_PAGE[action],
+          serial = 0;
+        if (page && !config.background) serial = pageRequests[page] = (pageRequests[page] || 0) + 1;
+        if (
+          payload.tanggalMulai &&
+          payload.tanggalAkhir &&
+          idToIso(payload.tanggalMulai) > idToIso(payload.tanggalAkhir)
+        ) {
+          toast("Tanggal mulai harus sebelum tanggal akhir", "error");
+          return Promise.resolve(null);
+        }
+        if (blocking) {
+          blockingRequests++;
+          updateRequestStatus();
+        }
+        var promise = read
+          ? fetchData(action, readPayload(action, payload), !!config.background)
+          : serverRequest(action, payload, !!config.background);
+        return promise
+          .then(function (res) {
+            if (!res || res.discarded || session !== sessionRevision) return null;
+            if (!res.success) {
+              if (Object.prototype.hasOwnProperty.call(WRITE_DEPENDENCIES,action)) invalidateWriteData(action);
+              if (!config.quiet) toast(res.message || "Terjadi kesalahan", "error");
+              if (/Sesi berakhir/i.test(res.message || "")) doLogout(false);
+              if (config.onError && (!page || config.background || serial === pageRequests[page])) config.onError(res);
+              return null;
+            }
+            if (Object.prototype.hasOwnProperty.call(WRITE_DEPENDENCIES, action)) {
+              invalidateWriteData(action);
+              if(state.currentPage==="dashboard"&&state.token) setTimeout(function(){
+                if(state.currentPage==="dashboard"&&state.token)loadDashboard();
+              },0);
+            }
+            var data = read ? filterData(action, res.data, payload) : res.data;
+            if (cb && (!page || config.background || serial === pageRequests[page]))
+              return Promise.resolve(cb(data, res.message)).then(function () {
+                return data;
+              });
+            return data;
+          })
+          .catch(function (err) {
+            if (session === sessionRevision) {
+              toast(err.message || "Gagal menampilkan data", "error");
+              if (config.onError && (!page || config.background || serial === pageRequests[page])) config.onError(err);
+            }
+            return null;
+          })
+          .finally(function () {
+            if (blocking) blockingRequests--;
+            updateRequestStatus();
+          });
+      }
+      function invalidateWriteData(action) {
+        var affected=WRITE_DEPENDENCIES[action].concat(["getDashboard","getLaporan","getLogAktivitas"]);
+        if(affected.some(function(a){return ["getKos","getKamar","getPenghuni","getMasaSewa"].indexOf(a)>=0;}))affected.push("getSearchIndex");
+        if(affected.some(function(a){return ["getKos","getKamar","getPenghuni","getPembayaran","getPemasukan"].indexOf(a)>=0;}))affected.push("getPiutang","getPembayaranPenghuni");
+        invalidateData(Array.from(new Set(affected)));
+      }
+      function scheduleSearch(page) {
+        clearTimeout(searchTimers[page]);
+        searchTimers[page] = setTimeout(function () {
+          if (state.token) loadPageData(page);
+        }, 250);
+      }
+      function refreshCurrentPage() {
+        var action = PAGE_ACTION[state.currentPage];
+        if (action) invalidateData([action]);
+        if (state.currentPage === "laporan") runReport();
+        else loadPageData(state.currentPage);
+      }
+      function masterReady(actions) {
+        return actions.every(function (action) {
+          var item = dataCache[cacheKey(action, {})];
+          return cacheFresh(action,item);
+        });
+      }
+      function ensureMaster(actions, next) {
+        return Promise.all(
+          actions.map(function (action) {
+            return apiRequest(action, {}, null, { blocking: true });
+          }),
+        ).then(function (results) {
+          if (
+            results.every(function (item) {
+              return item !== null;
+            }) &&
+            state.token
+          )
+            next();
+        });
+      }
+      function startApp(appName) {
+        $("loginScreen").classList.add("hidden");
+        $("appScreen").classList.remove("hidden");
+        $("profileText").textContent = "Sesi aktif • " + (appName || "ARUNJATI");
+        state.currentPage="dashboard";
+        document.querySelectorAll(".page").forEach(function(p){p.classList.toggle("active",p.id==="page-dashboard");});
+        $("pageTitle").textContent=TITLE.dashboard[0]; $("pageSub").textContent=TITLE.dashboard[1];
+        renderNav();
+        ["sKos","sKamar","sMasuk","sKeluar","sBersih","sPiutang","sDp","sPotensi","sBulanIni","sBulanLalu","sHunian","sTerlambat","sPiutangCek","chartRange"].forEach(function(id){$(id).textContent="—";});
+        ["roomDonut","leaseDonut","attentionList","summaryKosBody"].forEach(function(id){$(id).innerHTML="";});
+        var filter=dashboardFilter(), session=sessionRevision;
+        var initialRevisions=["getOptions","getKos","getDashboard"].map(function(a){return dataRevision[a]||0;});
+        apiRequest("getBootstrap",filter,null,{blocking:false,quiet:true}).then(function(data){
+          if(session!==sessionRevision||!state.token)return;
+          if(data && ["getOptions","getKos","getDashboard"].every(function(a,i){return (dataRevision[a]||0)===initialRevisions[i];})){
+            simpanCache("getOptions",{},data.options);
+            simpanCache("getKos",{},data.kos);
+            simpanCache("getDashboard",filter,data.dashboard);
+            if(state.currentPage==="dashboard")openPage("dashboard");
+          }else refreshMaster(function(){if(state.currentPage==="dashboard")openPage("dashboard");});
+        });
+      }
+      function renderNav() {
+        var html = "";
+        for (var i = 0; i < NAV.length; i++) {
+          var n = NAV[i];
+          html +=
+            '<button data-page="' + n.id + '">' + n.icon + " <span>" + n.label + "</span></button>";
+        }
+        $("sideNav").innerHTML = html;
+        var paths = {
+          dashboard: '<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-7h6v7"/>',
+          kamar: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18M3 12h18"/>',
+          pembayaran: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18m-14 5h4"/>',
+          masa: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4m8-4v4M4 10h16m-8 3v3l2 1"/>',
+          more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'
+        };
+        var tabs = [
+          ["dashboard", "Beranda"], ["kamar", "Kamar"], ["pembayaran", "Bayar"],
+          ["masa", "Masa Sewa"], ["more", "Lainnya"]
+        ];
+        $("bottomNav").innerHTML = tabs.map(function (tab) {
+          var attrs = tab[0] === "more" ? 'id="bottomMore" aria-controls="appSidebar" aria-expanded="false"' : 'data-page="' + tab[0] + '"';
+          return '<button type="button" ' + attrs + '><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+            paths[tab[0]] + '</svg><span>' + tab[1] + '</span></button>';
+        }).join("");
+        document.querySelectorAll("[data-page]").forEach(function (el) {
+          el.addEventListener("click", function () { openPage(el.getAttribute("data-page")); });
+        });
+        $("bottomMore").addEventListener("click", function () { setMobileMenu(true); });
+      }
+      function setMobileMenu(open) {
+        var sidebar = $("appSidebar");
+        var more = $("bottomMore");
+        var wasOpen = sidebar.classList.contains("mobile-open");
+        sidebar.classList.toggle("mobile-open", open);
+        $("mobileOverlay").classList.toggle("hidden", !open);
+        document.body.classList.toggle("mobile-menu-open", open);
+        document.querySelector(".main").inert = open;
+        $("bottomNav").inert = open;
+        $("mobileToggle").setAttribute("aria-expanded", String(open));
+        if (more) more.setAttribute("aria-expanded", String(open));
+        if (open) $("mobileClose").focus();
+        else if (wasOpen && more && mobileLayout.matches) more.focus();
+      }
+      var mobileLayout = window.matchMedia("(max-width: 760px)");
+      function closeWideMenu(event) {
+        if (!event.matches) setMobileMenu(false);
+      }
+      if (mobileLayout.addEventListener) mobileLayout.addEventListener("change", closeWideMenu);
+      else mobileLayout.addListener(closeWideMenu);
+      function openPage(page) {
+        state.currentPage = page;
+        for (var i = 0; i < NAV.length; i++) {
+          var x = NAV[i];
+          var btn = document.querySelector('.nav button[data-page="' + x.id + '"]');
+          if (btn) btn.classList.toggle("active", x.id === page);
+        }
+        document.querySelectorAll(".bottom-nav button").forEach(function (b) {
+          var current = b.getAttribute("data-page") === page;
+          if (b.id === "bottomMore") current = ["dashboard","kamar","pembayaran","masa"].indexOf(page) < 0;
+          b.classList.toggle("active", current);
+          if (current) b.setAttribute("aria-current", "page");
+          else b.removeAttribute("aria-current");
+        });
+        document.querySelectorAll(".page").forEach(function (p) {
+          p.classList.remove("active");
+        });
+        var pg = $("page-" + page);
+        if (pg) pg.classList.add("active");
+        $("pageTitle").textContent = TITLE[page][0];
+        $("pageSub").textContent = TITLE[page][1];
+        loadPageData(page);
+        setMobileMenu(false);
+        if (mobileLayout.matches) window.scrollTo(0, 0);
+      }
+      function loadPageData(page) {
+        if (page === "dashboard") loadDashboard();
+        else if (page === "kos") loadKos();
+        else if (page === "kamar") loadKamar();
+        else if (page === "penghuni") loadPenghuni();
+        else if (page === "pembayaran") loadPembayaran();
+        else if (page === "piutang") loadPiutang();
+        else if (page === "masa") loadMasaSewa();
+        else if (page === "pemasukan") loadPemasukan();
+        else if (page === "pengeluaran") loadPengeluaran();
+        else if (page === "kategori") loadKategori();
+        else if (page === "laporan") prepareReport();
+        else if (page === "settings") loadSettings();
+        else if (page === "log") loadLogs();
+      }
+      function fillKosSelect(id, includeAll) {
+        var el = $(id);
+        if (!el) return;
+        var old = el.value;
+        var h = includeAll ? '<option value="">Semua kos</option>' : "";
+        for (var i = 0; i < state.kos.length; i++) {
+          h +=
+            '<option value="' +
+            esc(state.kos[i].id) +
+            '">' +
+            esc(state.kos[i].namaKos) +
+            "</option>";
+        }
+        el.innerHTML = h;
+        if (
+          old &&
+          Array.from(el.options).some(function (option) {
+            return option.value === old;
+          })
+        )
+          el.value = old;
+      }
+      function refreshMaster(next) {
+        return Promise.all([apiRequest("getOptions", {}), apiRequest("getKos", {})]).then(
+          function () {
+            if (next && state.token) next();
+          },
+        );
+      }
+      function donutHtml(title, data, colors, totalLabel) {
+        var keys = Object.keys(data),
+          vals = keys.map(function (k) {
+            return Math.max(0, Number(data[k]) || 0);
+          }),
+          total = vals.reduce(function (a, b) {
+            return a + b;
+          }, 0),
+          html = "";
+        var aria = esc(title + " grafik");
+        html += '<div class="donut-block"><b class="donut-title">' + esc(title) + "</b>";
+        html +=
+          '<svg class="donut-svg" viewBox="0 0 140 140" role="img" aria-label="' +
+          aria +
+          '" onclick="dashboardChartClick(&quot;' +
+          title +
+          '&quot;)" style="cursor:pointer">';
+        html +=
+          '<circle cx="70" cy="70" r="52" fill="none" stroke="#dbe3ee" stroke-width="22"></circle>';
+        if (total > 0) {
+          var offset = 0;
+          for (var i = 0; i < keys.length; i++) {
+            var pct = (vals[i] / total) * 100;
+            if (pct <= 0) continue;
+            html +=
+              '<circle cx="70" cy="70" r="52" fill="none" stroke="' +
+              colors[i] +
+              '" stroke-width="22" pathLength="100" stroke-dasharray="' +
+              pct +
+              " " +
+              (100 - pct) +
+              '" stroke-dashoffset="' +
+              -offset +
+              '" transform="rotate(-90 70 70)"></circle>';
+            offset += pct;
+          }
+        }
+        html +=
+          '<circle cx="70" cy="70" r="38" fill="#fff"></circle><text x="70" y="67" text-anchor="middle" class="donut-number">' +
+          (total || "—") +
+          '</text><text x="70" y="80" text-anchor="middle" class="donut-label">' +
+          esc(total ? totalLabel : "Belum ada data") +
+          "</text></svg></div>";
+        html += '<div class="donut-legend">';
+        for (var j = 0; j < keys.length; j++) {
+          html +=
+            '<div class="legend-item"><i class="legend-dot" style="background:' +
+            colors[j] +
+            '"></i><span>' +
+            esc(keys[j]) +
+            '</span><b style="margin-left:auto">' +
+            vals[j] +
+            "</b></div>";
+        }
+        return html + "</div>";
+      }
+      function dashboardChartClick(title) {
+        var action =
+          title === "Status Kamar"
+            ? "getKamar"
+            : title === "Status Masa Sewa"
+              ? "getMasaSewa"
+              : "getPemasukan";
+        apiRequest(action, {}, function (data) {
+          var rows =
+            action === "getMasaSewa"
+              ? data.items || []
+              : action === "getPemasukan"
+                ? data.items || []
+                : data || [];
+          var h =
+            '<div class="table-wrap"><table class="table"><thead><tr><th>Nama</th><th>Kos</th><th>Kamar/Kategori</th><th>Status/Nominal</th></tr></thead><tbody>';
+          for (var i = 0; i < rows.length; i++) {
+            var x = rows[i];
+            h +=
+              "<tr><td>" +
+              esc(x.namaPenghuni || x.nama || x.keterangan || "-") +
+              "</td><td>" +
+              esc(x.namaKos || "-") +
+              "</td><td>" +
+              esc(x.nomorKamar || x.kategori || "-") +
+              "</td><td>" +
+              esc(x.labelMasaSewa || x.status || rp(x.nominal) || "-") +
+              "</td></tr>";
+          }
+          h += "</tbody></table></div>";
+          openModal(
+            title + " - Rincian",
+            h,
+            '<button class="btn btn-ghost" onclick="closeModal()">Tutup</button>',
+          );
+        });
+      }
+      function dashboardFilter() {
+        var p = $("dashboardPeriod") ? $("dashboardPeriod").value : "bulan_ini",
+          now = new Date(),
+          y = now.getFullYear(),
+          m = now.getMonth() + 1,
+          pad = function (n) {
+            return (n < 10 ? "0" : "") + n;
+          },
+          last = function (y, m) {
+            return new Date(y, m, 0).getDate();
+          },
+          f = "",
+          t = "";
+        if (/^bulan_\d+$/.test(p)) {
+          m = Number(p.split("_")[1]);
+          f = y + "-" + pad(m) + "-01";
+          t = y + "-" + pad(m) + "-" + pad(last(y, m));
+        } else if (p === "bulan_lalu") {
+          m--;
+          if (m < 1) {
+            m = 12;
+            y--;
+          }
+          f = y + "-" + pad(m) + "-01";
+          t = y + "-" + pad(m) + "-" + pad(last(y, m));
+        } else if (p === "tahun_ini") {
+          f = y + "-01-01";
+          t = y + "-12-31";
+        } else if (p === "semua") {
+          f = "1900-01-01";
+          t = "2999-12-31";
+        } else if (p === "khusus") {
+          f = idToIso($("dashFrom").value);
+          t = idToIso($("dashTo").value);
+        } else {
+          f = y + "-" + pad(m) + "-01";
+          t = y + "-" + pad(m) + "-" + pad(last(y, m));
+        }
+        return { tanggalMulai: f, tanggalAkhir: t };
+      }
+      function toggleDashboardPeriod() {
+        var custom = $("dashboardPeriod") && $("dashboardPeriod").value === "khusus";
+        if ($("dashFrom")) $("dashFrom").classList.toggle("hidden", !custom);
+        if ($("dashTo")) $("dashTo").classList.toggle("hidden", !custom);
+      }
+      function loadDashboard() {
+        toggleDashboardPeriod();
+        var df = dashboardFilter();
+        apiRequest("getDashboard", df, function (d) {
+          $("sKos").textContent = d.totalKos;
+          $("sKamar").textContent = d.totalKamar || 0;
+          $("sHunian").textContent = (d.persentaseHunian || 0) + "% terisi";
+          $("sMasuk").textContent = rp(d.totalPemasukan);
+          $("sBersih").textContent = rp(d.pendapatanBersih);
+          $("sKeluar").textContent=rp(d.totalPengeluaran);
+          var piutang=d.piutang||{};
+          $("sPiutang").textContent=rp(piutang.total);
+          $("sDp").textContent=rp(piutang.sisaDP);
+          $("sPiutangCek").textContent="Semua periode · "+(piutang.jumlahTagihan||0)+" tagihan · "+(piutang.perluDicek||0)+" perlu audit";
+          $("sPotensi").textContent=rp(d.potensiKosongBulanan);
+          $("sBulanIni").textContent=rp(d.pemasukanBulanIni);
+          $("sBulanLalu").textContent=rp(d.pemasukanBulanLalu);
+          $("sTerlambat").textContent = (d.penghuniTerlambat || 0) + " penghuni terlambat";
+          $("chartRange").textContent =
+            d.periode && d.periode.tanggalMulai
+              ? d.periode.tanggalMulai + " s/d " + d.periode.tanggalAkhir
+              : "";
+          var rk = d.distribusiKamar || {
+            terisi: d.kamarTerisi || 0,
+            kosong: d.kamarKosong || 0,
+            perbaikan: d.kamarPerbaikan || 0,
+            tidakTersedia: d.kamarTidakTersedia || 0,
+          };
+          $("roomDonut").innerHTML = donutHtml(
+            "Status Kamar",
+            {
+              Terisi: rk.terisi,
+              Kosong: rk.kosong,
+              Perbaikan: rk.perbaikan,
+              "Tidak tersedia": rk.tidakTersedia,
+            },
+            ["#16a34a", "#94a3b8", "#d97706", "#64748b"],
+            "kamar",
+          );
+          var lm = d.distribusiMasaSewa || {};
+          $("leaseDonut").innerHTML = donutHtml(
+            "Status Masa Sewa",
+            { Aman: lm.aman, Mendekati: lm.mendekati, Terlambat: lm.terlambat, "Belum ada sewa": lm.belumAdaSewa },
+            ["#16a34a", "#d97706", "#dc2626", "#64748b"],
+            "penghuni",
+          );
+          var a = "";
+          var late = d.daftarTerlambat || [],
+            jt = d.daftarJatuhTempo || [];
+          if (!late.length && !jt.length)
+            a = '<div class="notice">Tidak ada penghuni yang perlu diperhatikan saat ini.</div>';
+          for (var i = 0; i < late.slice(0, 4).length; i++) {
+            var x = late[i];
+            a +=
+              '<div class="notice" style="margin-bottom:8px"><b>' +
+              esc(x.namaPenghuni) +
+              "</b> • kamar " +
+              esc(x.nomorKamar) +
+              '<div style="color:#991b1b;margin-top:4px">Terlambat ' +
+              Math.abs(Number(x.sisaHari) || 0) +
+              " hari</div></div>";
+          }
+          for (var j = 0; j < jt.slice(0, 4).length; j++) {
+            var y = jt[j];
+            a +=
+              '<div class="notice" style="margin-bottom:8px"><b>' +
+              esc(y.namaPenghuni) +
+              "</b> • kamar " +
+              esc(y.nomorKamar) +
+              '<div style="color:#92400e;margin-top:4px">Sisa ' +
+              (Number(y.sisaHari) || 0) +
+              " hari</div></div>";
+          }
+          $("attentionList").innerHTML = a;
+          var rows = d.ringkasanPerKos || [],
+            h = "";
+          for (var k = 0; k < rows.length; k++) {
+            var r = rows[k];
+            h +=
+              "<tr><td><b>" +
+              esc(r.namaKos) +
+              "</b></td><td>" +
+              r.totalKamar +
+              "</td><td>" +
+              r.kamarTerisi +
+              "</td><td>" +
+              r.kamarKosong +
+              "</td><td>" +
+              r.persentaseHunian +
+              "%</td><td>" +
+              rp(r.totalPemasukan) +
+              "</td><td>" +
+              rp(r.totalPengeluaran) +
+              "</td><td><b>" +
+              rp(r.pendapatanBersih) +
+              "</b></td></tr>";
+          }
+          $("summaryKosBody").innerHTML =
+            h || '<tr><td colspan="8" class="empty">Belum ada data.</td></tr>';
+        });
+      }
+
+      function badge(s) {
+        var c = "b-gray",
+          t = s || "-";
+        if (s === "SEGERA_JATUH_TEMPO") t = "SEGERA HABIS";
+        if (s === "DP_LUNAS") return '<span class="badge b-green">DP LUNAS</span>';
+        if (s === "PERIKSA_PEMASUKAN") return '<span class="badge b-yellow">PERIKSA PEMASUKAN</span>';
+        if (s === "PELUNASAN_DP") return '<span class="badge b-green">PELUNASAN TAGIHAN</span>';
+        if (s === "AKTIF" || s === "AMAN" || s === "LUNAS" || s === "KOSONG") c = "b-green";
+        else if (s === "MENDEKATI" || s === "SEGERA_JATUH_TEMPO" || s === "DP") c = "b-yellow";
+        else if (s === "TERLAMBAT" || s === "DIBATALKAN" || s === "NONAKTIF") c = "b-red";
+        else if (s === "DIHUNI" || s === "PEMASUKAN") c = "b-blue";
+        else if (s === "BELUM_ADA_SEWA") c = "b-gray";
+        return '<span class="badge ' + c + '">' + esc(t) + "</span>";
+      }
+      function find(arr, id) {
+        for (var i = 0; i < arr.length; i++) {
+          if (arr[i].id === id) return arr[i];
+        }
+        return null;
+      }
+      function openKosModal(item) {
+        item = item || {};
+        openModal(
+          item.id ? "Edit Kos" : "Tambah Kos",
+          '<form id="fKos"><input type="hidden" name="id" value="' +
+            esc(item.id || "") +
+            '"><div class="form-grid"><div class="field"><label>Nama Kos</label><input name="namaKos" value="' +
+            esc(item.namaKos || "") +
+            '" required></div><div class="field"><label>Nomor Kontak</label><input name="nomorKontak" value="' +
+            esc(item.nomorKontak || "") +
+            '"></div><div class="field form-full"><label>Alamat</label><textarea name="alamat">' +
+            esc(item.alamat || "") +
+            '</textarea></div><div class="field"><label>Status</label><select name="status"><option>AKTIF</option><option>NONAKTIF</option></select></div><div class="field form-full"><label>Catatan</label><textarea name="catatan">' +
+            esc(item.catatan || "") +
+            "</textarea></div></div></form>",
+          modalSave(function () {
+            var o = formObj("fKos");
+            return apiRequest("saveKos", o, function () {
+              closeModal();
+              toast("Kos tersimpan", "success");
+              loadKos();
+            });
+          }),
+        );
+        if (item.status)
+          setTimeout(function () {
+            $("fKos").status.value = item.status;
+          }, 0);
+      }
+      function loadKos() {
+        apiRequest(
+          "getKos",
+          { status: $("kosStatus").value, q: $("kosSearch").value },
+          function (data) {
+            state.kos = data || [];
+            var h = "";
+            for (var i = 0; i < state.kos.length; i++) {
+              var x = state.kos[i];
+              h +=
+                "<tr><td><b>" +
+                esc(x.namaKos) +
+                "</b></td><td>" +
+                esc(x.alamat || "-") +
+                "</td><td>" +
+                esc(x.nomorKontak || "-") +
+                "</td><td>" +
+                esc(x.jumlahKamar || x.totalKamar || 0) +
+                "</td><td>" +
+                esc(x.kamarTerisi || 0) +
+                "</td><td>" +
+                badge(x.status) +
+                '</td><td class="note-cell">' +
+                esc(x.catatan || "-") +
+                '</td><td class="actions"><button class="btn btn-sm btn-light" onclick="editKos(\'' +
+                x.id +
+                '\')">Edit</button><button class="btn btn-sm btn-danger" onclick="deleteKos(\'' +
+                x.id +
+                "')\">Hapus</button></td></tr>";
+            }
+            $("kosBody").innerHTML =
+              h || '<tr><td colspan="8" class="empty">Belum ada data kos.</td></tr>';
+          },
+        );
+      }
+      function editKos(id) {
+        var x = find(state.kos, id);
+        if (x) openKosModal(x);
+      }
+      function deleteKos(id) {
+        if (!confirm("Hapus/nonaktifkan kos ini?")) return;
+        apiRequest("deleteKos", { id: id }, function () {
+          toast("Kos diproses", "success");
+          loadKos();
+        });
+      }
+      function roomCard(x) {
+        var price = x.hargaBulanan
+          ? rp(x.hargaBulanan) + "/bulan"
+          : x.hargaMingguan
+            ? rp(x.hargaMingguan) + "/minggu"
+            : x.hargaHarian
+              ? rp(x.hargaHarian) + "/hari"
+              : "Tarif belum diisi";
+        var hasDays =
+          x.sisaHari !== null &&
+          x.sisaHari !== undefined &&
+          x.sisaHari !== "" &&
+          isFinite(Number(x.sisaHari));
+        var days = hasDays ? Number(x.sisaHari) : null;
+        var color = "gray";
+        if (hasDays)
+          color =
+            x.status === "TERLAMBAT" || days < 0
+              ? "red"
+              : x.status === "SEGERA_JATUH_TEMPO" || days === 0
+                ? "yellow"
+                : "green";
+        var remaining = hasDays
+          ? days < 0
+            ? "Terlambat " + Math.abs(days) + " hari"
+            : days === 0
+              ? "Berakhir hari ini"
+              : "Sisa " + days + " hari"
+          : x.namaPenghuni
+            ? "Belum ada masa sewa"
+            : x.status === "KOSONG"
+              ? "Kamar kosong"
+              : String(x.status || "").replace(/_/g, " ");
+        var phone = String(x.nomorHpPenghuni || "").trim(),
+          wa = phone.replace(/\D/g, "");
+        if (wa.charAt(0) === "0") wa = "62" + wa.slice(1);
+        else if (wa.charAt(0) === "8") wa = "62" + wa;
+        var card = document.createElement("article");
+        card.className = "room-card room-" + color;
+        card.innerHTML =
+          '<div class="room-top"><div><div class="room-number">Kamar ' +
+          esc(x.nomorKamar) +
+          '</div><div class="room-kos">' +
+          esc(x.namaKos) +
+          "</div></div>" +
+          badge(x.status) +
+          '</div><div><div class="room-name">' +
+          esc(x.namaPenghuni || "Belum ada penghuni") +
+          "</div>" +
+          (wa
+            ? '<a class="room-wa" href="https://wa.me/' +
+              wa +
+              '" target="_blank" rel="noopener noreferrer">WA: ' +
+              esc(phone) +
+              "</a>"
+            : '<div class="room-date">WA: —</div>') +
+          '</div><div><div class="room-remaining">' +
+          esc(remaining) +
+          '</div><div class="room-date">' +
+          (x.tanggalBerakhir ? "Berakhir: " + esc(x.tanggalBerakhir) : "") +
+          '</div></div><div class="room-price">' +
+          esc(price) +
+          "</div>" +
+          (x.catatan ? '<div class="room-note">' + esc(x.catatan) + "</div>" : "") +
+          '<div class="room-actions"><button type="button" class="btn btn-sm btn-light" data-action="edit">Edit</button>'+
+          (x.penghuniId?'<button type="button" class="btn btn-sm btn-primary" data-action="pay">Bayar</button><button type="button" class="btn btn-sm btn-light" data-action="extend">Perpanjang</button><button type="button" class="btn btn-sm btn-light" data-action="reminder">Ingatkan</button>':'')+
+          '<button type="button" class="btn btn-sm btn-danger" data-action="delete">Hapus</button></div>';
+        var handlers={
+          edit:function(){editKamar(x.id);},
+          pay:function(){openBayarPenghuni(x.penghuniId);},
+          extend:function(){extendLease(x.id);},
+          reminder:function(){openReminder(x.penghuniId);},
+          delete:function(){deleteKamar(x.id);}
+        };
+        card.querySelectorAll("button[data-action]").forEach(function(btn){btn.addEventListener("click",handlers[btn.dataset.action]);});
+        return card;
+      }
+      function loadKamar() {
+        apiRequest(
+          "getKamar",
+          {
+            kosId: $("roomKosFilter").value,
+            status: $("roomStatusFilter").value,
+            q: $("roomSearch").value,
+          },
+          function (data) {
+            state.kamar = data || [];
+            state.kamar.sort(function (a, b) {
+              var rank = {
+                TERLAMBAT: 0,
+                SEGERA_JATUH_TEMPO: 1,
+                DIHUNI: 2,
+                KOSONG: 3,
+                PERBAIKAN: 4,
+                TIDAK_TERSEDIA: 5,
+              };
+              return (
+                (rank[a.status] === undefined ? 9 : rank[a.status]) -
+                (rank[b.status] === undefined ? 9 : rank[b.status])
+              );
+            });
+            $("roomTotal").textContent = state.kamar.length;
+            $("roomOccupied").textContent = state.kamar.filter(function (x) {
+              return x.namaPenghuni;
+            }).length;
+            $("roomEmpty").textContent = state.kamar.filter(function (x) {
+              return !x.namaPenghuni && x.status === "KOSONG";
+            }).length;
+            $("roomDue").textContent = state.kamar.filter(function (x) {
+              return x.status === "TERLAMBAT" || x.status === "SEGERA_JATUH_TEMPO";
+            }).length;
+            var container = $("kamarBody");
+            container.innerHTML = "";
+            if (!state.kamar.length) {
+              container.innerHTML = '<div class="empty">Belum ada kamar.</div>';
+              return;
+            }
+            var fragment = document.createDocumentFragment();
+            for (var i = 0; i < state.kamar.length; i++)
+              fragment.appendChild(roomCard(state.kamar[i]));
+            container.appendChild(fragment);
+          },
+        );
+      }
+      function openKamarModal(item) {
+        if (!masterReady(["getKos"]))
+          return ensureMaster(["getKos"], function () {
+            openKamarModal(item);
+          });
+        item = item || {};
+        var opt = "";
+        for (var i = 0; i < state.kos.length; i++) {
+          opt +=
+            '<option value="' +
+            esc(state.kos[i].id) +
+            '">' +
+            esc(state.kos[i].namaKos) +
+            "</option>";
+        }
+        var h =
+          '<form id="fKamar"><input type="hidden" name="id" value="' +
+          esc(item.id || "") +
+          '"><div class="form-grid"><div class="field"><label>Kos</label><select name="kosId" ' +
+          (item.id ? "disabled" : "") +
+          ">" +
+          opt +
+          '</select></div><div class="field"><label>Nomor Kamar</label><input name="nomorKamar" value="' +
+          esc(item.nomorKamar || "") +
+          '" required></div><div class="field"><label>Harga Harian</label><input name="hargaHarian" type="number" min="0" value="' +
+          (item.hargaHarian || "") +
+          '"></div><div class="field"><label>Harga Mingguan</label><input name="hargaMingguan" type="number" min="0" value="' +
+          (item.hargaMingguan || "") +
+          '"></div><div class="field"><label>Harga Bulanan</label><input name="hargaBulanan" type="number" min="0" value="' +
+          (item.hargaBulanan || "") +
+          '"></div><div class="field"><label>Status</label><select name="status"><option>KOSONG</option><option>PERBAIKAN</option><option>TIDAK_TERSEDIA</option></select></div><div class="field form-full"><label>Catatan</label><textarea name="catatan">' +
+          esc(item.catatan || "") +
+          "</textarea></div></div></form>";
+        openModal(
+          item.id ? "Edit Kamar" : "Tambah Kamar",
+          h,
+          modalSave(function () {
+            var o = formObj("fKamar");
+            if (item.id) o.kosId = item.kosId;
+            return apiRequest("saveKamar", o, function () {
+              closeModal();
+              toast("Kamar tersimpan", "success");
+              loadKamar();
+            });
+          }),
+        );
+        if (item.kosId)
+          setTimeout(function () {
+            $("fKamar").kosId.value = item.kosId;
+            if (item.status) $("fKamar").status.value = item.status;
+          }, 0);
+      }
+      function editKamar(id) {
+        var x = find(state.kamar, id);
+        if (x) openKamarModal(x);
+      }
+      function deleteKamar(id) {
+        if (!confirm("Hapus/nonaktifkan kamar ini?")) return;
+        apiRequest("deleteKamar", { id: id }, function () {
+          toast("Kamar diproses", "success");
+          loadKamar();
+        });
+      }
+      function loadPenghuni() {
+        apiRequest(
+          "getPenghuni",
+          {
+            kosId: $("tenantKosFilter").value,
+            status: $("tenantStatusFilter").value,
+            q: $("tenantSearch").value,
+          },
+          function (data) {
+            state.penghuni = data || [];
+            var h = "";
+            for (var i = 0; i < state.penghuni.length; i++) {
+              var x = state.penghuni[i];
+              var masa = x.statusMasaSewa ? badge(x.statusMasaSewa) : "-";
+              h +=
+                "<tr><td><b>" +
+                esc(x.nama) +
+                "</b></td><td>" +
+                esc(x.namaKos) +
+                "</td><td>" +
+                esc(x.nomorKamar) +
+                "</td><td>" +
+                esc(x.nomorHp) +
+                "</td><td>" +
+                esc(x.tanggalMasuk) +
+                "</td><td>" +
+                masa +
+                "</td><td>" +
+                badge(x.status) +
+                '</td><td class="note-cell">' +
+                esc(x.catatan || "-") +
+                '</td><td class="actions"><button class="btn btn-sm btn-light" onclick="editPenghuni(\'' +
+                x.id +
+                "')\">Edit</button>" +
+                (x.status !== "AKTIF" ? '<button class="btn btn-sm btn-danger" data-id="' + x.id + '" onclick="deleteTenant(this.dataset.id)">Hapus</button>' : "") +
+                (x.status === "AKTIF"
+                  ? '<button class="btn btn-sm btn-success" onclick="checkoutTenant(\'' +
+                    x.id +
+                    '\')">Keluar</button><button class="btn btn-sm btn-light" onclick="moveTenant(\'' +
+                    x.id +
+                    "')\">Pindah</button>"
+                  : "") +
+                (x.ktpFileId
+                  ? '<button class="btn btn-sm btn-ghost" onclick="previewKtp(\'' +
+                    x.ktpFileId +
+                    "')\">Lihat KTP</button>"
+                  : "") +
+                '<button class="btn btn-sm btn-light" data-id="' + esc(x.id) + '" onclick="openKtpUpload(this.dataset.id)">' +
+                (x.ktpFileId ? "Ganti KTP" : "Unggah KTP") +
+                "</button></td></tr>";
+            }
+            $("penghuniBody").innerHTML =
+              h || '<tr><td colspan="9" class="empty">Belum ada penghuni.</td></tr>';
+          },
+        );
+      }
+      function openPenghuniModal(item) {
+        if (!masterReady(["getKos"]))
+          return ensureMaster(["getKos"], function () {
+            openPenghuniModal(item);
+          });
+        item = item || {};
+        var ko = "";
+        for (var i = 0; i < state.kos.length; i++)
+          ko +=
+            '<option value="' +
+            esc(state.kos[i].id) +
+            '">' +
+            esc(state.kos[i].namaKos) +
+            "</option>";
+        var h =
+          '<form id="fPenghuni"><input type="hidden" name="id" value="' +
+          esc(item.id || "") +
+          '"><div class="form-grid"><div class="field"><label>Kos</label><select name="kosId" ' +
+          (item.id ? "disabled" : "") +
+          ">" +
+          ko +
+          '</select></div><div class="field"><label>Kamar Kosong</label><select name="kamarId"></select></div><div class="field"><label>Nama</label><input name="nama" value="' +
+          esc(item.nama || "") +
+          '" required></div><div class="field"><label>Nomor HP</label><input name="nomorHp" value="' +
+          esc(item.nomorHp || "") +
+          '"></div><div class="field form-full"><label>Alamat</label><textarea name="alamat">' +
+          esc(item.alamat || "") +
+          '</textarea></div><div class="field"><label>Nama Kontak Darurat</label><input name="namaKontakDarurat" value="' +
+          esc(item.namaKontakDarurat || "") +
+          '"></div><div class="field"><label>Nomor Kontak Darurat</label><input name="nomorKontakDarurat" value="' +
+          esc(item.nomorKontakDarurat || "") +
+          '"></div><div class="field"><label>Tanggal Masuk</label><input name="tanggalMasuk" type="text" inputmode="numeric" maxlength="10" class="date-id" placeholder="DD-MM-YYYY" value="' +
+          esc(item.tanggalMasuk || "") +
+          '"></div><div class="field"><label>Tarif Custom (opsional)</label><input name="customHarga" type="number" min="0" step="1" value="' +
+          esc(item.customHarga || "") +
+          '" placeholder="Kosongkan untuk tarif normal"></div><div class="field"><label>Satuan Tarif Custom</label><select name="customSatuan"><option value="BULANAN">BULANAN</option><option value="MINGGUAN">MINGGUAN</option><option value="HARIAN">HARIAN</option></select></div><div class="field form-full"><div class="info">Tarif Custom melekat pada ID penghuni dan otomatis dipakai saat perpanjangan. Isi 0 atau kosongkan untuk memakai harga normal kamar.</div></div><div class="field form-full"><label>Catatan</label><textarea name="catatan">' +
+          esc(item.catatan || "") +
+          '</textarea></div>' + bidangKtp() + '</div></form>';
+        var savedTenantId = "";
+        openModal(
+          item.id ? "Edit Penghuni" : "Tambah Penghuni",
+          h,
+          modalSave(function () {
+            var form = $("fPenghuni");
+            var file = $("tenantKtp").files[0];
+            if (savedTenantId) {
+              if (!file) throw new Error("Pilih file KTP untuk diunggah.");
+              return siapkanKtp(file).then(function (payload) {
+                if (form.isConnected) return kirimKtp(form, savedTenantId, payload, "Data penghuni tersimpan. ");
+              });
+            }
+            var o = formObj("fPenghuni");
+            if (item.id) {
+              o.kosId = item.kosId;
+              o.kamarId = item.kamarId;
+            }
+            return (file ? siapkanKtp(file) : Promise.resolve(null)).then(function (payload) {
+              if (!form.isConnected) return;
+              return apiRequest("savePenghuni", o, function (data) {
+                savedTenantId = data.id;
+                loadPenghuni();
+                if (!form.isConnected) return;
+                if (!payload) {
+                  closeModal();
+                  toast("Penghuni tersimpan", "success");
+                  return;
+                }
+                Array.from(form.elements).forEach(function (field) { field.disabled = field.id !== "tenantKtp"; });
+                $("modalTitle").textContent = "Unggah KTP Penghuni";
+                $("ktpUploadStatus").textContent = "Data penghuni sudah tersimpan. Sedang mengunggah KTP…";
+                form.dataset.saveLabel = "Coba unggah lagi";
+                return kirimKtp(form, savedTenantId, payload, "Data penghuni tersimpan. ");
+              });
+            });
+          }),
+        );
+        if (item.kosId) $("fPenghuni").elements.namedItem("kosId").value = item.kosId;
+        if (item.customSatuan) $("fPenghuni").elements.namedItem("customSatuan").value = item.customSatuan;
+        var kosSelect = $("fPenghuni").elements.namedItem("kosId");
+        kosSelect.addEventListener("change", function () {
+          loadRoomsForTenant(kosSelect.value, null);
+        });
+        loadRoomsForTenant(kosSelect.value, item);
+      }
+      function bidangKtp() {
+        return '<div class="field form-full"><label for="tenantKtp">KTP (JPG, PNG, WEBP, atau PDF, maksimal 3 MB)</label>' +
+          '<input id="tenantKtp" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf">' +
+          '<div id="ktpUploadStatus" role="status" aria-live="polite"></div></div>';
+      }
+      function siapkanKtp(file) {
+        var types = {
+          "image/jpeg": [255, 216, 255],
+          "image/png": [137, 80, 78, 71],
+          "image/webp": [82, 73, 70, 70],
+          "application/pdf": [37, 80, 68, 70]
+        };
+        var byExtension = { jpg:"image/jpeg", jpeg:"image/jpeg", png:"image/png", webp:"image/webp", pdf:"application/pdf" };
+        var mime = file.type === "image/jpg" ? "image/jpeg" : file.type;
+        if (!mime || mime === "application/octet-stream") {
+          mime = byExtension[file.name.split(".").pop().toLowerCase()] || "";
+        }
+        if (file.size > 3 * 1024 * 1024) return Promise.reject(new Error("File melebihi 3 MB."));
+        if (!Object.prototype.hasOwnProperty.call(types, mime)) {
+          return Promise.reject(new Error("Pilih file KTP berformat JPG, PNG, WEBP, atau PDF."));
+        }
+        return file.slice(0, 12).arrayBuffer().then(function (buffer) {
+          var bytes = new Uint8Array(buffer);
+          var valid = bytes.length === 12 && types[mime].every(function (value, index) { return bytes[index] === value; });
+          if (mime === "image/webp") {
+            valid = valid && [87, 69, 66, 80].every(function (value, index) { return bytes[index + 8] === value; });
+          }
+          if (!valid) throw new Error("Isi file tidak sesuai dengan format yang dipilih.");
+          return readFilePayload(file).then(function (payload) {
+            payload.mimeType = mime;
+            return payload;
+          }, function () { throw new Error("File KTP tidak dapat dibaca. Pilih file kembali."); });
+        });
+      }
+      function kirimKtp(form, id, payload, prefix) {
+        payload.penghuniId = id;
+        var reason = "";
+        return apiRequest("uploadKtp", payload, null, {
+          quiet: true, onError: function (error) { reason = error && error.message || ""; }
+        }).then(function (uploaded) {
+          if (uploaded) loadPenghuni();
+          if (!form.isConnected) return;
+          if (uploaded) {
+            closeModal();
+            toast(prefix + "KTP berhasil diunggah.", "success");
+            return;
+          }
+          form.dataset.saveLabel = "Coba unggah lagi";
+          $("ktpUploadStatus").textContent = prefix + "Unggahan KTP gagal. " +
+            (reason ? reason + " " : "") + "Coba unggah lagi atau pilih file lain.";
+          toast("Unggahan KTP gagal. Coba unggah lagi.", "error");
+        });
+      }
+      function openKtpUpload(id) {
+        var tenant = find(state.penghuni, id);
+        if (!tenant) return;
+        var body = '<form id="fKtpUpload" data-save-label="Unggah KTP"><div class="form-grid">' +
+          '<div class="info form-full">' + esc(tenant.nama) + '</div>' + bidangKtp() + '</div></form>';
+        openModal(tenant.ktpFileId ? "Ganti KTP" : "Unggah KTP", body, modalSave(function () {
+          var form = $("fKtpUpload");
+          var file = $("tenantKtp").files[0];
+          if (!file) throw new Error("Pilih file KTP untuk diunggah.");
+          return siapkanKtp(file).then(function (payload) {
+            if (form.isConnected) return kirimKtp(form, id, payload, "");
+          });
+        }));
+        $("modalSaveBtn").textContent = "Unggah KTP";
+      }
+      function loadRoomsForTenant(kosId, item) {
+        return apiRequest("getKamar", { kosId: kosId, status: "KOSONG" }, function (list) {
+          var sel = document.querySelector('#fPenghuni select[name="kamarId"]');
+          if (!sel) return;
+          var h = "";
+          if (item && item.id) {
+            h = '<option value="' + esc(item.kamarId) + '">' + esc(item.nomorKamar) + "</option>";
+            sel.disabled = true;
+          } else {
+            for (var i = 0; i < list.length; i++)
+              h +=
+                '<option value="' + esc(list[i].id) + '">' + esc(list[i].nomorKamar) + "</option>";
+            h = h || '<option value="">Tidak ada kamar kosong</option>';
+          }
+          sel.innerHTML = h;
+        });
+      }
+      function editPenghuni(id) {
+        var x = find(state.penghuni, id);
+        if (x) openPenghuniModal(x);
+      }
+      function deleteTenant(id) {
+        if (!confirm("Arsipkan penghuni ini? Riwayat pembayaran tetap disimpan.")) return;
+        apiRequest("deletePenghuni", { id: id }, function () { toast("Penghuni diarsipkan", "success"); loadPenghuni(); });
+      }
+      function checkoutTenant(id) {
+        var x = find(state.penghuni, id); if (!x) return;
+        state.checkoutTenantId = id;
+        var h = '<div class="info"><b>' + esc(x.nama) + '</b><br>Kos: ' + esc(x.namaKos || '-') + ' / Kamar ' + esc(x.nomorKamar || '-') + '</div><p>Pilih tindakan untuk penghuni ini.</p>';
+        openModal("Keluar dari Kos", h,
+          '<button class="btn btn-primary" onclick="openNormalCheckout()">Keluar Normal</button><button class="btn btn-danger" onclick="deleteWrongCheckout()">Salah Input / Hapus Riwayat</button><button class="btn btn-ghost" onclick="closeModal()">Batal</button>');
+      }
+      function openNormalCheckout() {
+        var id = state.checkoutTenantId, x = find(state.penghuni, id); if (!x) return;
+        var h = '<form id="fCheckout"><div class="form-grid"><div class="field"><label>Tanggal keluar</label><input name="tanggalKeluar" class="date-id" inputmode="numeric" maxlength="10" placeholder="DD-MM-YYYY" value="' + esc(localDate()) + '" required></div><div class="field form-full"><label>Catatan keluar</label><textarea name="catatan" maxlength="1000"></textarea></div></div></form>';
+        openModal("Keluar Normal", h, modalSave(function () {
+          var o = formObj("fCheckout"); o.id = id;
+          return apiRequest("setPenghuniKeluar", o, function () { closeModal(); toast("Penghuni ditandai keluar", "success"); refreshCurrentPage(); });
+        }));
+      }
+      function deleteWrongCheckout() {
+        var id = state.checkoutTenantId;
+        if (!id || !confirm("Hapus penghuni, pembayaran, pemasukan, dan riwayat pindah terkait karena salah input? Data ini tidak dapat dipulihkan.")) return;
+        apiRequest("hapusPenghuniSalahInput", { id: id }, function () { closeModal(); toast("Data salah input berhasil dihapus", "success"); refreshCurrentPage(); });
+      }
+      function previewKtp(id) {
+        apiRequest("getKtpPreview", { fileId: id }, function (d) {
+          var body = "";
+          if (d.isImage) body = '<img class="preview" src="' + d.dataUrl + '">';
+          else
+            body =
+              '<iframe class="preview" style="height:60vh;width:100%" src="' +
+              d.dataUrl +
+              '"></iframe>';
+          openModal(
+            "Preview KTP",
+            body,
+            '<button class="btn btn-ghost" onclick="closeModal()">Tutup</button>',
+          );
+        });
+      }
+      function loadPembayaran() {
+        if($("payFrom").value&&$("payTo").value&&idToIso($("payFrom").value)>idToIso($("payTo").value)){
+          toast("Tanggal mulai harus sebelum tanggal akhir","error");return;
+        }
+        if(!cacheFresh("getPembayaran",dataCache[cacheKey("getPembayaran",{})])){
+          $("pembayaranBody").innerHTML='<tr><td colspan="8" class="empty"><div class="loading-placeholder"></div><div>Memuat pembayaran…</div></td></tr>';
+          $("payPrev").disabled=true; $("payNext").disabled=true; $("payPageInfo").textContent="";
+        }
+        apiRequest(
+          "getPembayaran",
+          {
+            kosId: $("payKosFilter").value,
+            tanggalMulai: $("payFrom").value,
+            tanggalAkhir: $("payTo").value,
+            q: $("paySearch").value,
+          },
+          function (d) {
+            state.pembayaran = Array.isArray(d) ? d : (d && d.items) || [];
+            renderPembayaranPage(1);
+          },
+          {onError:function(){if(state.currentPage==="pembayaran")$("pembayaranBody").innerHTML='<tr><td colspan="8" class="empty">Gagal memuat pembayaran. Coba Refresh.</td></tr>';}}
+        );
+      }
+      var paymentPage=1;
+      function renderPembayaranPage(page) {
+        var total=(state.pembayaran||[]).length, size=25, pages=Math.max(1,Math.ceil(total/size));
+        paymentPage=Math.max(1,Math.min(page,pages));
+        var start=(paymentPage-1)*size, end=Math.min(total,start+size);
+        var h="";
+        for(var i=start;i<end;i++){
+          var x=state.pembayaran[i];
+              h +=
+                "<tr><td>" +
+                esc(x.tanggalPembayaran) +
+                "</td><td>" +
+                esc(x.namaPenghuni || "-") +
+                "</td><td>" +
+                esc(x.nomorKamar || "-") +
+                "</td><td>" +
+                esc(x.tanggalMulai || "-") +
+                " s/d " +
+                esc(x.tanggalBerakhir || "-") +
+                "</td><td>" +
+                (x.jenisTransaksi === "PELUNASAN_DP" ? "" : rp(x.nilaiTagihan) + "<br>") +
+                "<small>Masuk: " + rp(x.uangDiterima) + "</small>" +
+                "</td><td>" +
+                badge(x.statusTampilan || x.statusPembayaran) +
+                (Number(x.sisaPembayaran) > 0 ? '<br><small>Sisa: ' + rp(x.sisaPembayaran) + '</small>' : '') +
+                (x.pemasukanPerluDicek && x.statusTampilan === "DIBATALKAN" ? '<br><small>Periksa pemasukan</small>' : '') +
+                '</td><td class="note-cell">' +
+                esc(x.catatan || "-") +
+                '</td><td class="actions">' +
+                (x.bisaBayarTagihan ? '<button class="btn btn-sm btn-success" data-id="' + esc(x.id) + '" onclick="settleDp(this.dataset.id)">Bayar Tagihan</button> ' : "") +
+                (x.bisaPulihkanPemasukan ? '<button class="btn btn-sm btn-light" data-id="' + esc(x.id) + '" onclick="pulihkanPembayaran(this.dataset.id)">Ulangi Pencatatan</button> ' : "") +
+                (x.statusPembayaran !== "DIBATALKAN" ? '<button class="btn btn-sm btn-danger" data-id="' + x.id + '" onclick="voidPay(this.dataset.id)">Void</button> <button class="btn btn-sm btn-ghost" data-id="' + x.id + '" onclick="deletePay(this.dataset.id)">Hapus</button>' : "") +
+                "</td></tr>";
+            }
+        $("pembayaranBody").innerHTML=h||'<tr><td colspan="8" class="empty">Belum ada pembayaran.</td></tr>';
+        $("payPrev").disabled=paymentPage<=1;
+        $("payNext").disabled=paymentPage>=pages;
+        $("payPageInfo").textContent=total?(start+1)+"–"+end+" dari "+total+" transaksi":"0 transaksi";
+      }
+      function opsiMetodePembayaran(selected) {
+        return ["TUNAI", "TRANSFER", "QRIS", "EWALLET", "LAINNYA"].map(function (value) {
+          return '<option' + (value === selected ? ' selected' : '') + '>' + value + '</option>';
+        }).join("");
+      }
+
+      function idPermintaanPembayaran() {
+        return Array.from(crypto.getRandomValues(new Uint8Array(16)), function (byte) {
+          return byte.toString(16).padStart(2, "0");
+        }).join("");
+      }
+
+      function setelahPembayaran() {
+        closeModal();
+        refreshCurrentPage();
+      }
+
+      function aturTombolPembayaran(form) {
+        var button = $("modalSaveBtn");
+        if (button && form.isConnected) button.textContent = form.dataset.saveLabel;
+      }
+
+      function openPaymentModal(item) {
+        item = item || {};
+        var perpanjangan = !!item.perpanjangan;
+        var targetId = item.penghuniId || "";
+        var formMarkup = `<form id="fPay" data-save-label="Periksa rincian">
+          <div class="form-grid">
+            <div class="field form-full"><label>Penghuni</label><select name="penghuniId" required><option value="">Pilih penghuni</option></select></div>
+            <div class="field"><label>Jenis tarif</label><select name="jenisPembayaran"><option>STANDAR</option><option>CUSTOM</option></select></div>
+            ${perpanjangan ? "" : `<div class="field"><label>Tanggal pembayaran</label><input name="tanggalPembayaran" class="date-id" inputmode="numeric" maxlength="10" value="${localDate()}" required></div>`}
+            <div class="field"><label>Satuan sewa</label><select name="satuanSewa"><option>HARIAN</option><option>MINGGUAN</option><option selected>BULANAN</option></select></div>
+            <div class="field"><label>Durasi</label><input name="durasi" type="number" min="1" value="1" required></div>
+            <div class="field"><label>Diskon</label><input name="diskon" type="number" min="0" step="0.01" value="0"></div>
+            ${perpanjangan ? "" : '<div class="field"><label>Tanggal mulai sewa pertama (opsional)</label><input name="tanggalMulai" class="date-id" inputmode="numeric" maxlength="10" placeholder="DD-MM-YYYY"></div>'}
+            <div class="field"><label>Metode pembayaran</label><select name="metodePembayaran">${opsiMetodePembayaran("TUNAI")}</select></div>
+            ${perpanjangan ? "" : `<div class="field"><label>Status</label><select name="statusPembayaran"><option value="LUNAS">Lunas</option><option value="DP">DP</option><option value="BELUM_LUNAS">Belum lunas</option></select></div>
+              <div class="field hidden" id="nominalDpField"><label>Nominal DP</label><input name="nominalDibayar" type="number" min="0.01" step="0.01"></div>`}
+            <div class="field form-full"><label>Catatan</label><textarea name="catatan" maxlength="1000"></textarea></div>
+            <div id="payPreview" class="notice form-full hidden" aria-live="polite"></div>
+          </div>
+        </form>`;
+        var requestId = idPermintaanPembayaran();
+        var quote = null;
+        var pending = null;
+        var draftRevision = 0;
+        var tenants = [];
+        var standardUnit = item.satuanSewa || "BULANAN";
+
+        openModal(perpanjangan ? "Perpanjang Masa Sewa" : "Tambah Tagihan Sewa", formMarkup, modalSave(save));
+        var form = $("fPay");
+        var fields = form.elements;
+        var tenantSelect = fields.namedItem("penghuniId");
+        var modeSelect = fields.namedItem("jenisPembayaran");
+        var unitSelect = fields.namedItem("satuanSewa");
+        var dateStart = fields.namedItem("tanggalMulai");
+        var statusSelect = fields.namedItem("statusPembayaran");
+        var previewBox = $("payPreview");
+        aturTombolPembayaran(form);
+        $("modalSaveBtn").disabled = true;
+
+        function resetPreview() {
+          draftRevision++;
+          quote = null;
+          previewBox.classList.add("hidden");
+          form.dataset.saveLabel = "Periksa rincian";
+          aturTombolPembayaran(form);
+        }
+
+        function updateFields() {
+          var tenant = find(tenants, tenantSelect.value);
+          var hasCustom = !!tenant && Number(tenant.customHarga) > 0;
+          if (perpanjangan) modeSelect.value = hasCustom ? "CUSTOM" : "STANDAR";
+          modeSelect.options[1].disabled = !hasCustom;
+          if (!hasCustom && modeSelect.value === "CUSTOM") modeSelect.value = "STANDAR";
+          var custom = hasCustom && modeSelect.value === "CUSTOM";
+          modeSelect.disabled = perpanjangan;
+          unitSelect.disabled = custom;
+          unitSelect.value = custom ? tenant.customSatuan || "BULANAN" : standardUnit;
+          if (dateStart) dateStart.disabled = !!(tenant && tenant.tanggalBerakhir);
+          if (statusSelect) {
+            var dp = statusSelect.value === "DP";
+            $("nominalDpField").classList.toggle("hidden", !dp);
+            fields.namedItem("nominalDibayar").required = dp;
+            fields.namedItem("nominalDibayar").disabled = !dp;
+          }
+        }
+
+        function save() {
+          if (!pending && !quote) {
+            var payload = formObj("fPay");
+            if (dateStart && dateStart.disabled) delete payload.tanggalMulai;
+            payload.perpanjangan = perpanjangan;
+            var currentDraft = draftRevision;
+            return apiRequest("previewPembayaran", payload, function (data) {
+              if (!form.isConnected || currentDraft !== draftRevision) return;
+              quote = Object.assign(payload, { kutipan: data.kutipan, requestId: requestId });
+              previewBox.innerHTML =
+                "<strong>" + esc(data.tanggalMulai) + " sampai " + esc(data.tanggalBerakhir) + "</strong><br>" +
+                "Tarif " + rp(data.hargaDasar) + " / " + esc(data.satuanSewa.toLowerCase()) +
+                " &middot; Durasi " + esc(data.durasi) + "<br>" +
+                "Total " + rp(data.total) + " &middot; Uang masuk " + rp(data.nominalDibayar) +
+                " &middot; Sisa " + rp(data.sisaPembayaran);
+              previewBox.classList.remove("hidden");
+              form.dataset.saveLabel = "Konfirmasi dan simpan";
+            });
+          }
+
+          pending = pending || quote;
+          Array.from(fields).forEach(function (field) { field.disabled = true; });
+          form.dataset.saveLabel = "Coba simpan ulang";
+          return apiRequest(perpanjangan ? "perpanjangMasaSewa" : "savePembayaran", pending, function (data, message) {
+            if (!form.isConnected) return;
+            toast(message, "success");
+            setelahPembayaran();
+          }, { onError: function (res) {
+            if (!form.isConnected) return;
+            if (/Rincian pembayaran berubah|Masa sewa bertabrakan|sudah berubah|Tarif Custom penghuni menggunakan/.test(res.message || "")) {
+              pending = null;
+              Array.from(fields).forEach(function (field) { field.disabled = false; });
+              tenantSelect.disabled = !!targetId;
+              updateFields();
+              resetPreview();
+            }
+          }});
+        }
+
+        form.addEventListener("submit", function (event) { event.preventDefault(); });
+        form.addEventListener("input", resetPreview);
+        form.addEventListener("change", function (event) {
+          if (event.target === unitSelect) standardUnit = unitSelect.value;
+          updateFields();
+          resetPreview();
+        });
+        apiRequest("getPenghuni", { status: "AKTIF" }).then(function (list) {
+          if (!form.isConnected || !list) return;
+          tenants = list;
+          tenantSelect.innerHTML = '<option value="">Pilih penghuni</option>' + list.map(function (tenant) {
+            return '<option value="' + esc(tenant.id) + '">' +
+              esc(tenant.nama + " • " + tenant.namaKos + " / " + tenant.nomorKamar) + '</option>';
+          }).join("");
+          tenantSelect.value = targetId;
+          if (targetId && !tenantSelect.value) {
+            toast("Penghuni ini sudah tidak tersedia. Muat ulang data.", "error");
+            return;
+          }
+          tenantSelect.disabled = !!targetId;
+          if (item.durasi) fields.namedItem("durasi").value = item.durasi;
+          updateFields();
+          $("modalSaveBtn").disabled = !list.length;
+        });
+      }
+
+      function pembayaranUntukPenghuni(id) {
+        var cached=dataCache[cacheKey("getPembayaran",{})];
+        if(cacheFresh("getPembayaran",cached))return Promise.resolve(filterData("getPembayaran",cached.data,{penghuniId:id}));
+        return apiRequest("getPembayaranPenghuni",{penghuniId:id},null,{blocking:true});
+      }
+      function openBayarPenghuni(id) {
+        return pembayaranUntukPenghuni(id).then(function (rows) {
+          if (!rows) return;
+          var bills = rows.filter(function (pay) { return pay.bisaBayarTagihan; });
+          if (!bills.length) {
+            if (rows.some(function (row) { return row.pemasukanPerluDicek; })) {
+              return toast("Periksa pemasukan penghuni ini di menu Pembayaran sebelum melanjutkan.", "error");
+            }
+            return openPaymentModal({ penghuniId: id });
+          }
+          if (bills.length === 1) return openBayarTagihan(bills[0]);
+          bills.sort(function (a, b) { return idToIso(a.tanggalMulai).localeCompare(idToIso(b.tanggalMulai)); });
+          var body = '<form id="fPilihTagihan"><div class="field"><label>Tagihan yang akan dilunasi</label><select name="id">' +
+            bills.map(function (pay) {
+              return '<option value="' + esc(pay.id) + '">' + esc(pay.tanggalMulai) + ' – ' +
+                esc(pay.tanggalBerakhir) + ' · ' + rp(pay.sisaPembayaran) + '</option>';
+            }).join("") + '</select></div></form>';
+          openModal("Pilih Tagihan", body, modalSave(function () {
+            openBayarTagihan(find(bills, formObj("fPilihTagihan").id));
+          }));
+          $("modalSaveBtn").textContent = "Lanjut";
+        });
+      }
+
+      function settleDp(id) {
+        var row = find(state.pembayaran, id);
+        if (row) openBayarTagihan(row);
+      }
+
+      function openBayarTagihan(row) {
+        if (!row || !row.bisaBayarTagihan) return;
+        var requestId = idPermintaanPembayaran();
+        var pending = null;
+        var html = `<form id="fLunasi" data-save-label="Konfirmasi pelunasan">
+          <div class="form-grid">
+            <div class="notice form-full"><strong>${esc(row.namaPenghuni)} · ${rp(row.sisaPembayaran)}</strong><br>${esc(row.tanggalMulai)} sampai ${esc(row.tanggalBerakhir)}</div>
+            <div class="field"><label>Tanggal pembayaran</label><input name="tanggalPembayaran" class="date-id" inputmode="numeric" maxlength="10" value="${localDate()}" required></div>
+            <div class="field"><label>Metode</label><select name="metodePembayaran">${opsiMetodePembayaran(row.metodePembayaran)}</select></div>
+            <div class="field form-full"><label>Catatan</label><textarea name="catatan" maxlength="500"></textarea></div>
+          </div>
+        </form>`;
+        openModal("Bayar Tagihan", html, modalSave(function () {
+          var form = $("fLunasi");
+          pending = pending || Object.assign(formObj("fLunasi"), {
+            id: row.id, requestId: requestId, sisaDikonfirmasi: row.sisaPembayaran
+          });
+          form.dataset.saveLabel = "Coba simpan ulang";
+          Array.from(form.elements).forEach(function (field) { field.disabled = true; });
+          return apiRequest("bayarTagihan", pending, function (data, message) {
+            if (!form.isConnected) return;
+            toast(message, "success");
+            setelahPembayaran();
+          });
+        }));
+        aturTombolPembayaran($("fLunasi"));
+      }
+
+      function pulihkanPembayaran(id) {
+        if (!confirm("Sinkronkan pemasukan untuk transaksi ini?")) return;
+        return apiRequest("pulihkanPemasukanPembayaran", { id: id }, function (data, message) {
+          toast(message, "success");
+          refreshCurrentPage();
+        });
+      }
+      function deletePay(id) {
+        if (!confirm("Hapus transaksi pembayaran ini? Pemasukan otomatis terkait juga akan dihapus.")) return;
+        apiRequest("deletePembayaran", { id: id }, function () {
+          toast("Pembayaran dihapus", "success"); refreshCurrentPage();
+        });
+      }
+      function voidPay(id) {
+        var reason = prompt("Alasan pembatalan pembayaran:", "");
+        if (reason === null) return;
+        if (!reason.trim()) return toast("Alasan wajib diisi", "error");
+        apiRequest("voidPembayaran", { id: id, alasan: reason }, function () {
+          toast("Pembayaran dibatalkan", "success");
+          loadPembayaran();
+        });
+      }
+      function extendLease(roomId) {
+        var room = find(state.kamar, roomId);
+        if (!room || !room.penghuniId) return toast("Kamar belum memiliki penghuni aktif", "error");
+        return pembayaranUntukPenghuni(room.penghuniId).then(function (rows) {
+          if (!rows) return;
+          var previous = rows.filter(function (pay) {
+            return pay.statusPembayaran !== "DIBATALKAN" && pay.jenisTransaksi !== "PELUNASAN_DP" && pay.tanggalBerakhir;
+          }).sort(function (a, b) { return idToIso(b.tanggalBerakhir).localeCompare(idToIso(a.tanggalBerakhir)); })[0];
+          openPaymentModal({
+            penghuniId: room.penghuniId, perpanjangan: true,
+            satuanSewa: previous && previous.satuanSewa, durasi: previous && previous.durasi
+          });
+        });
+      }
+      function loadMasaSewa() {
+        apiRequest(
+          "getMasaSewa",
+          { kosId: $("masaKosFilter").value, statusMasaSewa: $("masaFilter").value },
+          function (d) {
+            state.masa = d.items || [];
+            $("mAman").textContent = d.aman || 0;
+            $("mDekat").textContent = d.mendekati || 0;
+            $("mLate").textContent = d.terlambat || 0;
+            $("mNone").textContent = d.belumAdaSewa || 0;
+            var h = "";
+            for (var i = 0; i < state.masa.length; i++) {
+              var x = state.masa[i];
+              h +=
+                "<tr><td><b>" +
+                esc(x.nama) +
+                "</b></td><td>" +
+                esc(x.namaKos) +
+                "</td><td>" +
+                esc(x.nomorKamar) +
+                "</td><td>" +
+                esc(x.tanggalMulai || "-") +
+                "</td><td>" +
+                esc(x.tanggalBerakhir || "-") +
+                "</td><td>" +
+                (x.sisaHari === null || x.sisaHari === undefined ? "-" : x.sisaHari) +
+                "</td><td>" +
+                badge(x.statusMasaSewa) +
+                '</td><td class="actions"><button class="btn btn-sm btn-light" data-id="' + esc(x.penghuniId) + '" onclick="openBayarPenghuni(this.dataset.id)">Bayar</button><button class="btn btn-sm btn-light" data-id="'+esc(x.penghuniId)+'" onclick="openReminder(this.dataset.id)">Ingatkan</button></td></tr>';
+            }
+            $("masaBody").innerHTML =
+              h || '<tr><td colspan="8" class="empty">Belum ada data masa sewa.</td></tr>';
+          },
+        );
+      }
+      // Pencarian hanya mengambil data ringkas sekali per TTL.
+      function hasilPencarian(rows, query) {
+        var terms=String(query||"").toLowerCase().trim().split(/\s+/).filter(Boolean);
+        if (!terms.length) return [];
+        return rows.filter(function (x) {
+          var haystack=[x.nama,x.nomorKamar,x.namaKos,x.namaPenghuni,x.id,x.detail,x.jenis].join(" ").toLowerCase();
+          return terms.every(function (term) { return haystack.indexOf(term)>=0; });
+        });
+      }
+      function openGlobalSearch() {
+        openModal("Cari kos, kamar, atau penghuni",
+          '<div class="field"><label for="globalQuery">Pencarian</label><input id="globalQuery" type="search" placeholder="Contoh: Melati 03 atau nama penghuni" autocomplete="off"></div><div id="globalResults" aria-live="polite"><div class="notice">Memuat daftar pencarian…</div></div>',
+          '<button class="btn btn-ghost" onclick="closeModal()">Tutup</button>');
+        var input=$("globalQuery"), results=$("globalResults"), rows=null, timer;
+        function render() {
+          if (!input.isConnected || !rows) return;
+          if (!input.value.trim()) { results.innerHTML='<div class="notice">Ketik kata kunci untuk mencari.</div>'; return; }
+          var found=hasilPencarian(rows,input.value);
+          if (!found.length) { results.innerHTML='<div class="notice">Tidak ada hasil yang cocok.</div>'; return; }
+          results.innerHTML='<div class="search-results">'+found.slice(0,30).map(function (x) {
+            var detail=x.jenis==="kos" ? x.detail : [x.namaKos,x.jenis==="penghuni"?"Kamar "+x.nomorKamar:x.namaPenghuni].filter(Boolean).join(" · ");
+            return '<div class="search-result"><div><strong>'+esc(x.nama)+'</strong><div class="page-sub">'+esc(detail||"")+'</div><div>'+badge(x.status)+'</div></div>'+
+              '<button class="btn btn-sm btn-light" data-kind="'+esc(x.jenis)+'" data-id="'+esc(x.id)+'">Lihat</button></div>';
+          }).join("")+'</div>'+(found.length>30?'<p class="page-sub">Menampilkan 30 dari '+found.length+' hasil. Persempit pencarian.</p>':"");
+          results.querySelectorAll("button[data-id]").forEach(function(button){
+            button.addEventListener("click",function(){
+              var item=found.find(function(x){return x.id===button.dataset.id&&x.jenis===button.dataset.kind;});
+              if(item) bukaHasilPencarian(item);
+            });
+          });
+        }
+        input.addEventListener("input",function(){clearTimeout(timer);timer=setTimeout(render,120);});
+        apiRequest("getSearchIndex",{},null,{blocking:false,quiet:true}).then(function(data){
+          if(!input.isConnected)return;
+          if(!data){results.innerHTML='<div class="notice">Gagal memuat pencarian. Tutup lalu coba kembali.</div>';return;}
+          rows=data;render();
+        });
+        input.focus();
+      }
+      function bukaHasilPencarian(item) {
+        if(item.jenis!=="kos"&&!state.kos.some(function(x){return x.id===item.kosId;})){
+          return apiRequest("getKos",{},null,{blocking:true}).then(function(data){
+            if(data&&state.kos.some(function(x){return x.id===item.kosId;}))bukaHasilPencarian(item);
+            else toast("Kos tidak ditemukan. Muat ulang data.","error");
+          });
+        }
+        closeModal();
+        if(item.jenis==="kos"){
+          $("kosSearch").value=item.nama; $("kosStatus").value="";
+        } else if(item.jenis==="kamar"){
+          $("roomKosFilter").value=item.kosId; $("roomStatusFilter").value="";
+          $("roomSearch").value=item.nomorKamar;
+        } else {
+          $("tenantKosFilter").value=item.kosId; $("tenantStatusFilter").value=item.status||"";
+          $("tenantSearch").value=item.nama;
+        }
+        openPage(item.jenis);
+      }
+
+      function nomorWhatsApp(value) {
+        var number=String(value||"").replace(/\D/g,"");
+        if(number.indexOf("00")===0)number=number.slice(2);
+        else if(number.charAt(0)==="0")number="62"+number.slice(1);
+        else if(number.charAt(0)==="8")number="62"+number;
+        return /^[1-9][0-9]{7,14}$/.test(number)?number:"";
+      }
+      function pesanPengingat(data, invoiceId) {
+        var all=data.tagihan||{}, relevant=(all.items||[]).filter(function(x){return !invoiceId||x.id===invoiceId;});
+        var confirmed=relevant.filter(function(x){return x.siapTagih;});
+        var amount=confirmed.reduce(function(sum,x){return sum+Number(x.sisaPembayaran||0);},0);
+        if(invoiceId&&!confirmed.length)return "";
+        var text="Halo "+data.nama+", ini pengingat dari "+(data.namaKos||"pengelola kos")+(data.nomorKamar?", kamar "+data.nomorKamar:"")+".";
+        if(confirmed.length){
+          text+="\n\nSisa tagihan yang tercatat: "+rp(amount)+".";
+          confirmed.forEach(function(row){
+            text+="\n- "+(row.namaKos||"")+" / kamar "+(row.nomorKamar||"-")+", periode "+isoToId(row.tanggalMulai||"")+" s/d "+isoToId(row.tanggalBerakhir||"")+": "+rp(row.sisaPembayaran);
+          });
+          text+="\nMohon melakukan pembayaran atau menghubungi pengelola untuk konfirmasi.";
+        }else if(data.status==="AKTIF"&&data.tanggalBerakhir){
+          text+="\n\nMasa sewa tercatat berakhir pada "+isoToId(data.tanggalBerakhir)+". Mohon konfirmasi rencana perpanjangan sewanya.";
+        } else {
+          text+="\n\nMohon menghubungi pengelola untuk memastikan status sewa.";
+        }
+        return text+"\nTerima kasih.";
+      }
+      function openReminder(id, invoiceId) {
+        return apiRequest("getReminderInfo",{id:id},null,{blocking:true}).then(function(data){
+          if(!data)return;
+          var message=pesanPengingat(data,invoiceId);
+          if(!message){toast("Tagihan sudah berubah atau perlu diperiksa. Muat ulang piutang.","error");return;}
+          var number=nomorWhatsApp(data.nomorHp);
+          var note=number?"Periksa pesan sebelum membuka WhatsApp.":"Nomor WhatsApp belum tersedia. Salin pesan untuk dikirim manual.";
+          if(data.tagihan&&data.tagihan.perluDicek)note+=" Beberapa tagihan perlu audit dan tidak dimasukkan dalam nominal pengingat.";
+          openModal("Pengingat WhatsApp",'<div class="notice">'+esc(note)+'</div><div class="field"><label for="reminderText">Pesan</label><textarea id="reminderText" rows="8">'+esc(message)+'</textarea></div>',
+            '<button class="btn btn-ghost" onclick="closeModal()">Tutup</button><button class="btn btn-light" id="copyReminder">Salin pesan</button>'+
+            (number?'<a class="btn btn-success" id="sendReminder" target="_blank" rel="noopener noreferrer">Buka WhatsApp</a>':''));
+          var field=$("reminderText"), link=$("sendReminder");
+          function updateLink(){if(link)link.href="https://wa.me/"+number+"?text="+encodeURIComponent(field.value);}
+          field.addEventListener("input",updateLink); updateLink();
+          $("copyReminder").addEventListener("click",function(){
+            field.focus();field.select();
+            if(navigator.clipboard&&navigator.clipboard.writeText){
+              navigator.clipboard.writeText(field.value).then(function(){toast("Pesan disalin.","success");},function(){toast("Teks sudah dipilih. Gunakan Salin pada perangkat.","info");});
+            }else toast("Teks sudah dipilih. Gunakan Salin pada perangkat.","info");
+          });
+        });
+      }
+
+      function bukaSemuaPiutang() {
+        $("piutangKosFilter").value=""; $("piutangStatus").value=""; $("piutangSearch").value=""; openPage("piutang");
+      }
+      function loadPiutang() {
+        var filter={kosId:$("piutangKosFilter").value};
+        state.piutang=[];
+        ["utangTotal","utangDp","utangBelum","utangCek"].forEach(function(id){$(id).textContent="—";});
+        $("piutangBody").innerHTML='<tr><td colspan="6" class="empty">Memuat tagihan…</td></tr>';
+        apiRequest("getPiutang",filter,function(data){
+          state.piutang=data.items||[];
+          $("utangTotal").textContent=rp(data.total);
+          $("utangDp").textContent=rp(data.sisaDP);
+          $("utangBelum").textContent=rp(data.belumLunas);
+          $("utangCek").textContent=data.perluDicek||0;
+          renderPiutang();
+        },{onError:function(){$("piutangBody").innerHTML='<tr><td colspan="6" class="empty">Gagal memuat tagihan. Coba Refresh.</td></tr>';}});
+      }
+      function renderPiutang() {
+        var q=String($("piutangSearch").value||"").toLowerCase().trim();
+        var status=$("piutangStatus").value;
+        var rows=(state.piutang||[]).filter(function(x){
+          if(status==="CEK"&&!x.perluDicek)return false;
+          if(status==="SIAP"&&!x.siapTagih)return false;
+          if(status==="TELAT"&&!(x.siapTagih&&x.sisaHari!==null&&x.sisaHari<0))return false;
+          return !q||[x.namaPenghuni,x.namaKos,x.nomorKamar,x.id].join(" ").toLowerCase().indexOf(q)>=0;
+        });
+        $("piutangBody").innerHTML=rows.map(function(x){
+          var s=x.perluDicek?"Perlu audit":x.sisaHari===null?"-":x.sisaHari<0?"Berakhir "+Math.abs(x.sisaHari)+" hari lalu":"Sisa "+x.sisaHari+" hari";
+          return "<tr><td><strong>"+esc(x.namaPenghuni||"-")+"</strong><br><small>"+esc(x.statusPenghuni||"")+"</small></td><td>"+esc(x.namaKos)+" / "+esc(x.nomorKamar)+"</td><td>"+esc(x.tanggalMulai)+" – "+esc(x.tanggalBerakhir)+"</td><td>"+rp(x.sisaPembayaran)+"</td><td>"+badge(x.statusTampilan)+"<br><small>"+esc(s)+"</small></td><td class='actions'>"+
+            (x.siapTagih?'<button class="btn btn-sm btn-primary" data-id="'+esc(x.id)+'" onclick="bayarDariPiutang(this.dataset.id)">Bayar</button><button class="btn btn-sm btn-light" data-id="'+esc(x.penghuniId)+'" data-pay="'+esc(x.id)+'" onclick="openReminder(this.dataset.id,this.dataset.pay)">Ingatkan</button>':
+              '<button class="btn btn-sm btn-light" onclick="bukaAuditPiutang()">Audit</button>')+"</td></tr>";
+        }).join("")||'<tr><td colspan="6" class="empty">Tidak ada tagihan sesuai filter.</td></tr>';
+      }
+      function bayarDariPiutang(id) {
+        var row=find(state.piutang||[],id);
+        if(row&&row.siapTagih)openBayarTagihan(row);
+      }
+      function bukaAuditPiutang() {
+        openPage("laporan"); $("reportType").value="audit_pembayaran"; runReport();
+      }
+
+      function openMoneyModal(type, item) {
+        if (!masterReady(["getKos", "getOptions"]))
+          return ensureMaster(["getKos", "getOptions"], function () {
+            openMoneyModal(type, item);
+          });
+        item = item || {};
+        var isInc = type === "income";
+        var cats = state.options ? (isInc ? state.options.kategoriPemasukanManual : []) : [];
+        var h =
+          '<form id="fMoney"><input type="hidden" name="id" value="' +
+          esc(item.id || "") +
+          '"><div class="form-grid"><div class="field"><label>Kos</label><select name="kosId" id="moneyKos"></select></div><div class="field"><label>Tanggal</label><input name="tanggal" type="text" inputmode="numeric" maxlength="10" class="date-id" placeholder="DD-MM-YYYY" value="' +
+          esc(item.tanggal || localDate()) +
+          '"></div><div class="field"><label>Kategori</label><select name="kategori" id="moneyCategory" required><option value="">Pilih kategori...</option></select></div><div class="field hidden" id="moneyOtherWrap"><label>Kategori tambahan</label><input name="kategoriTambahan" id="moneyOtherCategory" maxlength="50" placeholder="Contoh: DONASI"></div><div class="field"><label>Nominal</label><input name="nominal" type="number" min="0" value="' +
+          (item.nominal || "") +
+          '"></div><div class="field"><label>Metode</label><select name="metodePembayaran"><option>TUNAI</option><option>TRANSFER</option><option>QRIS</option><option>EWALLET</option><option>LAINNYA</option></select></div><div class="field form-full"><label>Keterangan</label><textarea name="keterangan">' +
+          esc(item.keterangan || "") +
+          '</textarea></div><div class="field form-full"><label>Catatan</label><textarea name="catatan">' +
+          esc(item.catatan || "") +
+          "</textarea></div>" +
+          (isInc
+            ? ""
+            : '<div class="field form-full"><label>Bukti</label><input id="moneyFile" type="file" accept="image/*,application/pdf"></div>') +
+          "</div></form>";
+        openModal(
+          item.id
+            ? isInc
+              ? "Edit Pemasukan"
+              : "Edit Pengeluaran"
+            : isInc
+              ? "Tambah Pemasukan"
+              : "Tambah Pengeluaran",
+          h,
+          modalSave(function () {
+            var o = formObj("fMoney");
+            if (!isInc) {
+              var file = $("moneyFile").files[0];
+              if (file) {
+                return readFilePayload(file).then(function (p) {
+                  o.bukti = p;
+                  return saveMoney(type, o);
+                });
+              } else return saveMoney(type, o);
+            } else return saveMoney(type, o);
+          }),
+        );
+        fillKosSelect("moneyKos", false);
+        $("moneyCategory").addEventListener("change", toggleOtherCategory);
+        fillMoneyCategories(isInc ? "PEMASUKAN" : "PENGELUARAN", item.kategori || "");
+        if (item.kosId)
+          setTimeout(function () {
+            $("moneyKos").value = item.kosId;
+          }, 0);
+      }
+      function moveTenant(id) {
+        var x = find(state.penghuni, id);
+        if (!x) return;
+        apiRequest("getKamar", { status: "KOSONG" }, function (list) {
+          var opts = "";
+          for (var i = 0; i < list.length; i++) {
+            if (list[i].id !== x.kamarId)
+              opts +=
+                '<option value=\"' +
+                esc(list[i].id) +
+                '\">' +
+                esc(list[i].namaKos) +
+                " / Kamar " +
+                esc(list[i].nomorKamar) +
+                "</option>";
+          }
+          if (!opts) {
+            toast("Tidak ada kamar kosong untuk tujuan pindah", "error");
+            return;
+          }
+          var h =
+            '<div class=\"info\"><b>' +
+            esc(x.nama) +
+            "</b><br>Saat ini: " +
+            esc(x.namaKos) +
+            " / Kamar " +
+            esc(x.nomorKamar) +
+            "<br>Masa sewa berakhir: <b>" +
+            esc(x.tanggalBerakhir || "Belum ada masa sewa") +
+            '</b></div><form id=\"fMove\"><div class=\"form-grid\"><div class=\"field form-full\"><label>Kos dan kamar tujuan *</label><select name=\"kamarId\" required>' +
+            opts +
+            '</select></div><div class=\"field\"><label>Tanggal mulai pindah *</label><input name=\"tanggalPindah\" class=\"date-id\" inputmode=\"numeric\" maxlength=\"10\" placeholder=\"DD-MM-YYYY\" value=\"' +
+            esc(localDate()) +
+            '\" required></div><div class=\"field\"><label>Tanggal akhir masa sewa</label><input value=\"' +
+            esc(x.tanggalBerakhir || "Belum ada masa sewa") +
+            '\" readonly></div><div class=\"field form-full\"><label>Alasan pindah</label><textarea name=\"alasan\" maxlength=\"300\"></textarea></div><div class=\"field form-full\"><label>Catatan tambahan</label><textarea name=\"catatan\" maxlength=\"1000\"></textarea></div></div></form>';
+          openModal(
+            "Pindah Kamar / Kos",
+            h,
+            modalSave(function () {
+              var o = formObj("fMove");
+              o.penghuniId = id;
+              return apiRequest("pindahKamar", o, function () {
+                closeModal();
+                toast("Penghuni berhasil dipindahkan", "success");
+                refreshCurrentPage();
+              });
+            }),
+          );
+        });
+      }
+      function openMoveHistory() {
+        apiRequest("getRiwayatPindah", {}, function (rows) {
+          var h =
+            '<div class=\"table-wrap\"><table class=\"table\"><thead><tr><th>Penghuni</th><th>Dari</th><th>Ke</th><th>Tanggal pindah</th><th>Berakhir</th><th>Alasan</th><th>Catatan</th><th>Aksi</th></tr></thead><tbody>';
+          for (var i = 0; i < rows.length; i++) {
+            var x = rows[i];
+            h +=
+              "<tr><td>" +
+              esc(x.namaPenghuni) +
+              "</td><td>" +
+              esc(x.namaKosLama) +
+              " / " +
+              esc(x.nomorKamarLama) +
+              "</td><td>" +
+              esc(x.namaKosBaru) +
+              " / " +
+              esc(x.nomorKamarBaru) +
+              "</td><td>" +
+              esc(x.tanggalPindah) +
+              "</td><td>" +
+              esc(x.tanggalBerakhir || "-") +
+              "</td><td>" +
+              esc(x.alasan || "-") +
+              '</td><td class=\"note-cell\">' +
+              esc(x.catatan || "-") +
+              '</td><td><button class="btn btn-sm btn-danger" data-id="' + x.id + '" onclick="deleteMoveHistory(this.dataset.id)">Hapus</button></td></tr>';
+          }
+          h += "</tbody></table></div>";
+          openModal(
+            "Riwayat Pindah",
+            h,
+            '<button class=\"btn btn-ghost\" onclick=\"closeModal()\">Tutup</button>',
+          );
+        });
+      }
+      function deleteMoveHistory(id) {
+        if (!confirm("Hapus catatan riwayat pindah ini?")) return;
+        apiRequest("deleteRiwayatPindah", { id: id }, function () { toast("Riwayat pindah dihapus", "success"); openMoveHistory(); });
+      }
+      function fillMoneyCategories(jenis, selected) {
+        apiRequest("getKategori", { jenis: jenis }, function (list) {
+          var s = $("moneyCategory");
+          if (!s) return;
+          var h = '<option value="">Pilih kategori...</option>';
+          for (var i = 0; i < list.length; i++) {
+            if (list[i].status === "AKTIF")
+              h +=
+                '<option value="' +
+                esc(list[i].namaKategori) +
+                '">' +
+                esc(list[i].namaKategori) +
+                "</option>";
+          }
+          s.innerHTML = h;
+          s.value = selected || "";
+        });
+      }
+      function toggleOtherCategory() {
+        var s = $("moneyCategory"),
+          w = $("moneyOtherWrap");
+        if (!s || !w) return;
+        w.classList.toggle("hidden", s.value !== "LAINNYA");
+      }
+
+      function saveMoney(type, o) {
+        return apiRequest(type === "income" ? "savePemasukan" : "savePengeluaran", o, function () {
+          closeModal();
+          toast("Data tersimpan", "success");
+          type === "income" ? loadPemasukan() : loadPengeluaran();
+        });
+      }
+      function loadPemasukan() {
+        apiRequest(
+          "getPemasukan",
+          {
+            kosId: $("incKosFilter").value,
+            tanggalMulai: $("incFrom").value,
+            tanggalAkhir: $("incTo").value,
+            q: $("incSearch").value,
+          },
+          function (d) {
+            state.incomes = d.items || [];
+            $("incTotal").textContent = "Total: " + rp(d.total);
+            var h = "";
+            for (var i = 0; i < d.items.length; i++) {
+              var x = d.items[i];
+              h +=
+                "<tr><td>" +
+                esc(x.tanggal) +
+                "</td><td>" +
+                esc(x.namaKos) +
+                "</td><td>" +
+                badge(x.kategori) +
+                "</td><td>" +
+                esc(x.keterangan) +
+                "</td><td>" +
+                rp(x.nominal) +
+                "</td><td>" +
+                esc(x.metodePembayaran) +
+                '</td><td class="note-cell">' +
+                esc(x.catatan || "-") +
+                "</td><td>" +
+                (x.otomatis
+                  ? '<span class="badge b-gray">Otomatis</span>'
+                  : '<button class="btn btn-sm btn-light" onclick="editIncome(\'' +
+                    x.id +
+                    '\')">Edit</button> <button class="btn btn-sm btn-danger" onclick="deleteIncome(\'' +
+                    x.id +
+                    "')\">Hapus</button>") +
+                "</td></tr>";
+            }
+            $("incBody").innerHTML =
+              h || '<tr><td colspan="8" class="empty">Belum ada pemasukan.</td></tr>';
+          },
+        );
+      }
+      function editIncome(id) {
+        var x = find(state.incomes || [], id);
+        if (x) openMoneyModal("income", x);
+      }
+      function deleteIncome(id) {
+        if (!confirm("Hapus pemasukan ini?")) return;
+        apiRequest("deletePemasukan", { id: id }, function () {
+          toast("Pemasukan dihapus", "success");
+          loadPemasukan();
+        });
+      }
+      function loadPengeluaran() {
+        apiRequest(
+          "getPengeluaran",
+          {
+            kosId: $("expKosFilter").value,
+            tanggalMulai: $("expFrom").value,
+            tanggalAkhir: $("expTo").value,
+            q: $("expSearch").value,
+          },
+          function (d) {
+            state.expenses = d.items || [];
+            $("expTotal").textContent = "Total: " + rp(d.total);
+            var h = "";
+            for (var i = 0; i < d.items.length; i++) {
+              var x = d.items[i];
+              h +=
+                "<tr><td>" +
+                esc(x.tanggal) +
+                "</td><td>" +
+                esc(x.namaKos) +
+                "</td><td>" +
+                badge(x.kategori) +
+                "</td><td>" +
+                esc(x.keterangan) +
+                "</td><td>" +
+                rp(x.nominal) +
+                "</td><td>" +
+                esc(x.buktiFileName || "-") +
+                '</td><td class="note-cell">' +
+                esc(x.catatan || "-") +
+                '</td><td><button class="btn btn-sm btn-light" onclick="editExpense(\'' +
+                x.id +
+                '\')">Edit</button> <button class="btn btn-sm btn-danger" onclick="deleteExpense(\'' +
+                x.id +
+                "')\">Hapus</button></td></tr>";
+            }
+            $("expBody").innerHTML =
+              h || '<tr><td colspan="8" class="empty">Belum ada pengeluaran.</td></tr>';
+          },
+        );
+      }
+      function editExpense(id) {
+        var x = find(state.expenses || [], id);
+        if (x) openMoneyModal("expense", x);
+      }
+      function deleteExpense(id) {
+        if (!confirm("Hapus pengeluaran ini?")) return;
+        apiRequest("deletePengeluaran", { id: id }, function () {
+          toast("Pengeluaran dihapus", "success");
+          loadPengeluaran();
+        });
+      }
+      function loadKategori() {
+        apiRequest("getKategori", { jenis: $("katJenis").value }, function (list) {
+          var h = "";
+          for (var i = 0; i < list.length; i++) {
+            var x = list[i];
+            h +=
+              "<tr><td>" +
+              badge(x.jenis) +
+              "</td><td><b>" +
+              esc(x.namaKategori) +
+              "</b></td><td>" +
+              esc(x.cakupan) +
+              "</td><td>" +
+              badge(x.status) +
+              '</td><td class="actions"><button class="btn btn-sm btn-light" onclick="editCategory(\'' +
+              x.id +
+              '\')">Edit</button><button class="btn btn-sm btn-danger" onclick="deleteCategory(\'' +
+              x.id +
+              "')\">Hapus</button></td></tr>";
+          }
+          $("katBody").innerHTML =
+            h || '<tr><td colspan="5" class="empty">Belum ada kategori.</td></tr>';
+          state.kat = list;
+        });
+      }
+      function openCategoryModal(item) {
+        if (!masterReady(["getKos"]))
+          return ensureMaster(["getKos"], function () {
+            openCategoryModal(item);
+          });
+        item = item || {};
+        var h =
+          '<form id="fKat"><input type="hidden" name="id" value="' +
+          esc(item.id || "") +
+          '"><div class="form-grid"><div class="field"><label>Jenis</label><select name="jenis"><option>PEMASUKAN</option><option>PENGELUARAN</option></select></div><div class="field"><label>Cakupan</label><select name="kosId" id="categoryKos"><option value="">Semua Kos</option></select></div><div class="field"><label>Nama Kategori</label><input name="namaKategori" value="' +
+          esc(item.namaKategori || "") +
+          '" required></div><div class="field"><label>Status</label><select name="status"><option>AKTIF</option><option>NONAKTIF</option></select></div></div></form>';
+        openModal(
+          item.id ? "Edit Kategori" : "Tambah Kategori",
+          h,
+          modalSave(function () {
+            var o = formObj("fKat");
+            return apiRequest("saveKategori", o, function () {
+              closeModal();
+              toast("Kategori tersimpan", "success");
+              loadKategori();
+            });
+          }),
+        );
+        fillKosSelect("categoryKos", true);
+        if (item.kosId)
+          setTimeout(function () {
+            $("fKat").kosId.value = item.kosId;
+          }, 0);
+        if (item.jenis)
+          setTimeout(function () {
+            $("fKat").jenis.value = item.jenis;
+          }, 0);
+        if (item.status)
+          setTimeout(function () {
+            $("fKat").status.value = item.status;
+          }, 0);
+      }
+      function editCategory(id) {
+        var x = find(state.kat || [], id);
+        if (x) openCategoryModal(x);
+      }
+      function deleteCategory(id) {
+        if (!confirm("Hapus/nonaktifkan kategori ini?")) return;
+        apiRequest("deleteKategori", { id: id }, function () {
+          toast("Kategori diproses", "success");
+          loadKategori();
+        });
+      }
+      function prepareReport() {
+        fillKosSelect("reportKos", true);
+      }
+      function reportFilter() {
+        return {
+          kosId: $("reportKos").value,
+          tanggalMulai: $("reportFrom").value,
+          tanggalAkhir: $("reportTo").value,
+        };
+      }
+      function runReport() {
+        apiRequest(
+          "getLaporan",
+          { jenisLaporan: $("reportType").value, filter: reportFilter() },
+          function (rep) {
+            renderReport(rep);
+          },
+        );
+      }
+      function renderReport(rep) {
+        var s = "";
+        for (var i = 0; i < rep.summary.length; i++) {
+          s +=
+            '<div class="notice"><b>' +
+            esc(rep.summary[i].label) +
+            '</b><div style="font-size:19px;font-weight:900;margin-top:5px">' +
+            (rep.summary[i].type === "money"
+              ? rp(rep.summary[i].value)
+              : esc(rep.summary[i].value)) +
+            "</div></div>";
+        }
+        $("reportSummary").innerHTML = s;
+        var h = "<tr><th>No</th>";
+        for (var j = 0; j < rep.columns.length; j++)
+          h += "<th>" + esc(rep.columns[j].label) + "</th>";
+        h += "</tr>";
+        $("reportHead").innerHTML = h;
+        var b = "";
+        for (var r = 0; r < rep.rows.length; r++) {
+          b += "<tr><td>" + (r + 1) + "</td>";
+          for (var c = 0; c < rep.columns.length; c++) {
+            var col = rep.columns[c],
+              v = rep.rows[r][col.key];
+            b += "<td>" + (col.type === "money" ? rp(v) : esc(v)) + "</td>";
+          }
+          b += "</tr>";
+        }
+        $("reportBody").innerHTML =
+          b ||
+          '<tr><td colspan="' +
+            (rep.columns.length + 1) +
+            '" class="empty">Tidak ada data.</td></tr>';
+      }
+      function downloadCsv() {
+        apiRequest(
+          "exportCsv",
+          { jenisLaporan: $("reportType").value, filter: reportFilter() },
+          function (d) {
+            downloadData(d.csv, d.fileName, "text/csv");
+          },
+        );
+      }
+      function downloadPdf() {
+        apiRequest(
+          "generatePdfReport",
+          { jenisLaporan: $("reportType").value, filter: reportFilter() },
+          function (d) {
+            downloadData(base64ToBlobUrl(d.base64), d.fileName, "application/pdf", true);
+          },
+        );
+      }
+      function downloadData(data, name, type, isUrl) {
+        var a = document.createElement("a");
+        a.href = isUrl
+          ? data
+          : URL.createObjectURL(new Blob([data], { type: type || "text/plain" }));
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        if (!isUrl)
+          setTimeout(function () {
+            URL.revokeObjectURL(a.href);
+          }, 1000);
+      }
+      function base64ToBlobUrl(b64) {
+        var bin = atob(b64),
+          len = bin.length,
+          arr = new Uint8Array(len);
+        for (var i = 0; i < len; i++) arr[i] = bin.charCodeAt(i);
+        return URL.createObjectURL(new Blob([arr], { type: "application/pdf" }));
+      }
+      function loadSettings() {
+        apiRequest("getSettings", {}, function (s) {
+          $("setAppName").value = s.appName || "";
+          $("setOwner").value = s.namaPemilik || "";
+          $("setPhone").value = s.nomorKontak || "";
+          $("setAddress").value = s.alamatUsaha || "";
+          $("setReminder").value = s.reminderHari;
+          $("setFooter").value = s.footerLaporan || "";
+        });
+      }
+      function loadLogs() {
+        apiRequest("getLogAktivitas", { limit: 200 }, function (list) {
+          var h = "";
+          for (var i = 0; i < list.length; i++) {
+            var x = list[i];
+            h +=
+              "<tr><td>" +
+              esc(x.createdAt) +
+              "</td><td>" +
+              esc(x.action) +
+              "</td><td>" +
+              esc(x.module) +
+              "</td><td>" +
+              esc(x.recordId) +
+              "</td><td>" +
+              esc(x.description) +
+              "</td></tr>";
+          }
+          $("logBody").innerHTML =
+            h || '<tr><td colspan="5" class="empty">Belum ada aktivitas.</td></tr>';
+        });
+      }
+      function backupDb() {
+        apiRequest("backupDatabase", {}, function (d) {
+          toast("Backup berhasil: " + d.fileName, "success");
+        });
+      }
+      function openModal(title, body, foot) {
+        modalSaving = false;
+        $("modalTitle").textContent = title;
+        $("modalBody").innerHTML = body;
+        $("modalFoot").innerHTML = foot || "";
+        $("modalBackdrop").classList.add("show");
+        document.body.classList.add("mobile-dialog-open");
+        initDateInputs($("modalBody"));
+      }
+      function closeModal() {
+        modalSaving = false;
+        modalSaveCallback = null;
+        $("modalBackdrop").classList.remove("show");
+        document.body.classList.remove("mobile-dialog-open");
+        $("modalBody").innerHTML = "";
+        $("modalFoot").innerHTML = "";
+      }
+
+      var modalSaving = false;
+      var modalSaveCallback = null;
+      function modalSave(fn) {
+        modalSaveCallback = fn;
+        return '<button class="btn btn-ghost" onclick="closeModal()">Batal</button><button class="btn btn-primary" id="modalSaveBtn">Simpan</button>';
+      }
+
+      document.addEventListener("click", function (e) {
+        if (!e.target || e.target.id !== "modalSaveBtn" || !modalSaveCallback || modalSaving)
+          return;
+        var form = $("modalBody").querySelector("form");
+        if (form && !form.reportValidity()) return;
+        var fn = modalSaveCallback,
+          button = e.target;
+        modalSaving = true;
+        button.disabled = true;
+        button.textContent = "Menyimpan…";
+        function release() {
+          if (modalSaveCallback === fn) {
+            modalSaving = false;
+            button.disabled = false;
+            button.textContent = (form && form.dataset.saveLabel) || "Simpan";
+          }
+        }
+        try {
+          Promise.resolve(fn())
+            .catch(function (err) {
+              toast(err.message || "Gagal menyimpan", "error");
+            })
+            .finally(release);
+        } catch (err) {
+          toast(err.message || "Gagal menyimpan", "error");
+          release();
+        }
+      });
+      function formObj(id) {
+        var f = $(id),
+          o = {};
+        var els = f.querySelectorAll("input[name],select[name],textarea[name]");
+        for (var i = 0; i < els.length; i++) {
+          o[els[i].name] = els[i].value;
+        }
+        return o;
+      }
+      function readFilePayload(file) {
+        return new Promise(function (resolve, reject) {
+          if (file.size > 3 * 1024 * 1024) return reject(new Error("File melebihi 3 MB"));
+          var r = new FileReader();
+          r.onload = function () {
+            var parts = r.result.split(",");
+            resolve({
+              fileName: file.name,
+              mimeType: file.type,
+              size: file.size,
+              base64: parts[1],
+            });
+          };
+          r.onerror = reject;
+          r.readAsDataURL(file);
+        });
+      }
+      $("loginForm").addEventListener("submit", function (e) {
+        e.preventDefault();
+        var key = $("securityKey").value;
+        apiRequest("loginWithSecurityKey", { key: key }, function (d) {
+          clearDataCache();
+          state.token = d.token;
+          localStorage.setItem("arunjatiToken", state.token);
+          startApp(d.appName);
+        });
+      });
+      $("logoutBtn").addEventListener("click", function () {
+        doLogout(true);
+      });
+      $("refreshBtn").addEventListener("click",function(){
+        invalidateData(CACHE_ACTIONS);
+        if(state.currentPage==="kos"){refreshCurrentPage();return;}
+        apiRequest("getKos",{},null,{quiet:true}).then(function(){if(state.token)refreshCurrentPage();});
+      });
+      $("mobileToggle").addEventListener("click", function () { setMobileMenu(true); });
+      $("mobileClose").addEventListener("click", function () { setMobileMenu(false); });
+      $("mobileOverlay").addEventListener("click", function () { setMobileMenu(false); });
+      document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape" && $("appSidebar").classList.contains("mobile-open")) setMobileMenu(false);
+      });
+      $("settingsForm").addEventListener("submit", function (e) {
+        e.preventDefault();
+        apiRequest(
+          "saveSettings",
+          {
+            appName: $("setAppName").value,
+            namaPemilik: $("setOwner").value,
+            nomorKontak: $("setPhone").value,
+            alamatUsaha: $("setAddress").value,
+            reminderHari: $("setReminder").value,
+            footerLaporan: $("setFooter").value,
+          },
+          function () {
+            toast("Pengaturan tersimpan", "success");
+            loadSettings();
+          },
+        );
+      });
+      $("changeKeyForm").addEventListener("submit", function (e) {
+        e.preventDefault();
+        apiRequest(
+          "changeSecurityKey",
+          { oldKey: $("oldKey").value, newKey: $("newKey").value },
+          function () {
+            toast("Security Key berhasil diganti", "success");
+            $("oldKey").value = "";
+            $("newKey").value = "";
+          },
+        );
+      });
+      function doLogout(server) {
+        var t = state.token;
+        state.token = "";
+        clearDataCache();
+        localStorage.removeItem("arunjatiToken");
+        closeModal();
+        setMobileMenu(false);
+        $("appScreen").classList.add("hidden");
+        $("loginScreen").classList.remove("hidden");
+        if (server && t)
+          google.script.run
+            .withSuccessHandler(function () {})
+            .withFailureHandler(function () {})
+            .apiRequest({ action: "logout", token: t, payload: {} });
+      }
+      function prepareMobileTable(table) {
+        if (!table.tHead || !table.tHead.rows.length) return;
+        var headers = Array.from(table.tHead.rows[table.tHead.rows.length - 1].cells).map(function (cell) {
+          cell.setAttribute("role", "columnheader");
+          return cell.textContent.trim();
+        });
+        if (!headers.length) return;
+        table.setAttribute("role", "table");
+        table.tHead.setAttribute("role", "rowgroup");
+        Array.from(table.rows).forEach(function (row) { row.setAttribute("role", "row"); });
+        Array.from(table.tBodies).forEach(function (body) {
+          body.setAttribute("role", "rowgroup");
+          Array.from(body.rows).forEach(function (row) {
+            Array.from(row.cells).forEach(function (cell, index) {
+              cell.setAttribute("role", "cell");
+              if (cell.colSpan === 1) cell.dataset.label = headers[index] || "";
+            });
+          });
+        });
+        table.classList.add("mobile-table");
+      }
+      function startMobileTables() {
+        document.querySelectorAll("table.table").forEach(prepareMobileTable);
+        var observer = new MutationObserver(function (mutations) {
+          var tables = new Set();
+          mutations.forEach(function (mutation) {
+            var parent = mutation.target.nodeType === 1 && mutation.target.closest("table.table");
+            if (parent) tables.add(parent);
+            mutation.addedNodes.forEach(function (element) {
+              if (element.nodeType !== 1) return;
+              if (element.matches("table.table")) tables.add(element);
+              element.querySelectorAll("table.table").forEach(function (table) { tables.add(table); });
+            });
+          });
+          tables.forEach(prepareMobileTable);
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+      }
+      startMobileTables();
+      try {
+        initDateInputs(document);
+      } catch (dateInitError) {
+        console.error("Date picker gagal diinisialisasi", dateInitError);
+      }
+      (function boot() {
+        var t = localStorage.getItem("arunjatiToken");
+        if (t) {
+          state.token = t;
+          apiRequest("validateSession", {}, function (d) {
+            startApp(d.appName);
+          });
+        }
+      })();
+    </script>

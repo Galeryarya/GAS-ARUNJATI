@@ -1,0 +1,1099 @@
+<!doctype html>
+<html>
+  <head>
+    <base target="_top" />
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <title>ARUNJATI - Manajemen Kos</title>
+    <!-- ARUNJATI INDEX FINAL | Login, CRUD, Dashboard, SVG Donut, Date Picker DD-MM-YYYY -->
+    <?!= include_('Styles'); ?>
+  </head>
+  <body>
+    <div
+      id="loading"
+      class="loading"
+    >
+      <div class="spinner"></div>
+    </div>
+    <div
+      id="toastWrap"
+      class="toast-wrap"
+    ></div>
+
+    <section
+      id="loginScreen"
+      class="screen login-wrap"
+    >
+      <div class="login-card">
+        <div class="login-icon">A</div>
+        <div
+          class="brand"
+          style="font-size: 25px"
+        >
+          ARUNJATI
+        </div>
+        <div class="brand-sub">Manajemen Kos</div>
+        <div
+          class="info"
+          style="margin-top: 22px"
+        >
+          Masukkan Security Key untuk membuka dashboard.
+        </div>
+        <div
+          id="loginError"
+          class="error hidden"
+        ></div>
+        <form id="loginForm">
+          <div class="field">
+            <label>Security Key</label
+            ><input
+              id="securityKey"
+              type="password"
+              autocomplete="current-password"
+              placeholder="Masukkan Security Key"
+              required
+            />
+          </div>
+          <button
+            class="btn btn-primary full"
+            type="submit"
+          >
+            Masuk ke ARUNJATI
+          </button>
+        </form>
+        <div
+          class="info"
+          style="margin-top: 16px"
+        >
+          Jika Security Key belum dibuat, jalankan fungsi <b>jalankanInisialisasiKey()</b> dari Apps
+          Script Editor.
+        </div>
+      </div>
+    </section>
+
+    <section
+      id="appScreen"
+      class="screen hidden"
+    >
+      <div class="shell">
+        <aside class="sidebar" id="appSidebar">
+          <div class="side-brand">
+            <div class="side-logo">A</div>
+            <div>
+              <div class="side-name">ARUNJATI</div>
+              <div class="side-caption">Manajemen Kos</div>
+            </div>
+            <button type="button" id="mobileClose" class="mobile-close" aria-label="Tutup menu">×</button>
+          </div>
+          <nav
+            id="sideNav"
+            class="nav"
+          ></nav>
+          <div class="side-bottom">
+            <div
+              id="profileText"
+              class="profile"
+            >
+              Sesi aktif
+            </div>
+            <button
+              id="logoutBtn"
+              class="btn btn-ghost full"
+              style="
+                background: rgba(255, 255, 255, 0.08);
+                color: #fff;
+                border-color: rgba(255, 255, 255, 0.12);
+              "
+            >
+              Keluar
+            </button>
+          </div>
+        </aside>
+        <button type="button" class="mobile-overlay hidden" id="mobileOverlay" aria-label="Tutup menu"></button>
+        <main class="main">
+          <div class="topbar">
+            <div>
+              <div
+                id="pageTitle"
+                class="page-title"
+              >
+                Dashboard
+              </div>
+              <div
+                id="pageSub"
+                class="page-sub"
+              >
+                Ringkasan kondisi kos hari ini.
+              </div>
+            </div>
+            <div class="top-actions">
+              <button type="button" id="searchBtn" class="btn btn-light" aria-label="Cari di Arunjati" onclick="openGlobalSearch()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><span class="search-label">Cari</span>
+              </button>
+              <span
+                id="dataStatus"
+                class="data-status hidden"
+                role="status"
+                aria-live="polite"
+              ></span
+              ><button
+                id="mobileToggle"
+                class="btn btn-light mobile-menu"
+                aria-controls="appSidebar"
+                aria-expanded="false"
+              >
+                Menu</button
+              ><button
+                id="refreshBtn"
+                class="btn btn-ghost"
+                aria-label="Muat ulang data"
+              >
+                <svg class="refresh-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 8a7 7 0 0 1 12-2l2 6M4 12l2 6a7 7 0 0 0 12-2"/></svg>
+                <span class="refresh-label">Refresh</span>
+              </button>
+            </div>
+          </div>
+
+          <section
+            id="page-dashboard"
+            class="page active"
+          >
+            <div class="cards">
+              <div class="stat">
+                <div class="stat-top">
+                  <div class="stat-label">Total Kos</div>
+                  <div class="icon-dot">🏠</div>
+                </div>
+                <div
+                  id="sKos"
+                  class="stat-value"
+                >
+                  0
+                </div>
+                <div class="stat-note">Kos aktif</div>
+              </div>
+              <div class="stat">
+                <div class="stat-top">
+                  <div class="stat-label">Total Kamar</div>
+                  <div class="icon-dot">▦</div>
+                </div>
+                <div
+                  id="sKamar"
+                  class="stat-value"
+                >
+                  0
+                </div>
+                <div
+                  id="sHunian"
+                  class="stat-note"
+                >
+                  0% terisi
+                </div>
+              </div>
+              <div class="stat">
+                <div class="stat-top">
+                  <div class="stat-label">Pemasukan</div>
+                  <div class="icon-dot">↗</div>
+                </div>
+                <div
+                  id="sMasuk"
+                  class="stat-value"
+                >
+                  Rp 0
+                </div>
+                <div class="stat-note">Periode aktif</div>
+              </div>
+              <div class="stat"><div class="stat-label">Pengeluaran</div><div id="sKeluar" class="stat-value">Rp 0</div><div class="stat-note">Periode aktif</div></div>
+              <div class="stat">
+                <div class="stat-top">
+                  <div class="stat-label">Pendapatan Bersih</div>
+                  <div class="icon-dot">✓</div>
+                </div>
+                <div
+                  id="sBersih"
+                  class="stat-value"
+                >
+                  Rp 0
+                </div>
+                <div
+                  id="sTerlambat"
+                  class="stat-note"
+                >
+                  0 penghuni terlambat
+                </div>
+              </div>
+              <div class="stat"><div class="stat-label">Total piutang</div><div id="sPiutang" class="stat-value">Rp 0</div><div id="sPiutangCek" class="stat-note">Semua periode</div></div>
+              <div class="stat"><div class="stat-label">Sisa DP</div><div id="sDp" class="stat-value">Rp 0</div><div class="stat-note">Bagian dari total piutang</div></div>
+              <div class="stat"><div class="stat-label">Potensi kamar kosong</div><div id="sPotensi" class="stat-value">Rp 0</div><div class="stat-note">Tarif bulanan kamar kosong</div></div>
+            </div>
+            <div class="dashboard-quick"><button class="btn btn-primary" onclick="bukaSemuaPiutang()">Lihat Piutang</button><button class="btn btn-light" onclick="openPage('kamar')">Kelola Kamar</button><button class="btn btn-light" onclick="openPaymentModal()">Catat Pembayaran</button></div>
+            <div class="notice" style="margin-top:12px"><b>Perbandingan pemasukan</b><div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:5px"><span>Bulan ini: <strong id="sBulanIni">—</strong></span><span>Bulan lalu: <strong id="sBulanLalu">—</strong></span></div></div>
+            <div
+              class="toolbar"
+              style="margin-top: 16px"
+            >
+              <label style="font-size: 12px; font-weight: 800">Periode dashboard</label
+              ><select
+                id="dashboardPeriod"
+                onchange="loadDashboard()"
+              >
+                <option value="bulan_ini">Bulan ini</option>
+                <option value="bulan_lalu">Bulan lalu</option>
+                <option value="bulan_1">Januari</option>
+                <option value="bulan_2">Februari</option>
+                <option value="bulan_3">Maret</option>
+                <option value="bulan_4">April</option>
+                <option value="bulan_5">Mei</option>
+                <option value="bulan_6">Juni</option>
+                <option value="bulan_7">Juli</option>
+                <option value="bulan_8">Agustus</option>
+                <option value="bulan_9">September</option>
+                <option value="bulan_10">Oktober</option>
+                <option value="bulan_11">November</option>
+                <option value="bulan_12">Desember</option>
+                <option value="tahun_ini">Tahun ini</option>
+                <option value="semua">Semua data</option>
+              </select>
+            </div>
+            <div class="grid-2">
+              <div class="panel">
+                <div class="panel-head">
+                  <div class="panel-title">Komposisi Kamar & Masa Sewa</div>
+                  <div
+                    id="chartRange"
+                    class="page-sub"
+                  ></div>
+                </div>
+                <div class="panel-body">
+                  <div
+                    id="roomDonut"
+                    class="donut-wrap"
+                  ></div>
+                  <div
+                    id="leaseDonut"
+                    class="donut-wrap"
+                    style="border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px"
+                  ></div>
+                </div>
+              </div>
+              <div class="panel">
+                <div class="panel-head"><div class="panel-title">Perhatian</div></div>
+                <div class="panel-body"><div id="attentionList"></div></div>
+              </div>
+            </div>
+            <div
+              class="panel"
+              style="margin-top: 16px"
+            >
+              <div class="panel-head"><div class="panel-title">Ringkasan Per Kos</div></div>
+              <div class="table-wrap">
+                <table class="table">
+                  <thead>
+                    <tr>
+                      <th>Kos</th>
+                      <th>Kamar</th>
+                      <th>Terisi</th>
+                      <th>Kosong</th>
+                      <th>Hunian</th>
+                      <th>Pemasukan</th>
+                      <th>Pengeluaran</th>
+                      <th>Bersih</th>
+                    </tr>
+                  </thead>
+                  <tbody id="summaryKosBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <section
+            id="page-kos"
+            class="page"
+          >
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <div class="panel-title">Data Kos</div>
+                  <div class="page-sub">Kelola semua kos dalam satu database.</div>
+                </div>
+                <button
+                  class="btn btn-primary"
+                  onclick="openKosModal()"
+                >
+                  + Tambah Kos
+                </button>
+              </div>
+              <div class="panel-body">
+                <div class="toolbar">
+                  <div class="field-inline">
+                    <input
+                      id="kosSearch"
+                      placeholder="Cari nama kos..."
+                      oninput="scheduleSearch('kos')"
+                    />
+                  </div>
+                  <div class="field-inline">
+                    <select
+                      id="kosStatus"
+                      onchange="loadKos()"
+                    >
+                      <option value="">Semua status</option>
+                      <option>AKTIF</option>
+                      <option>NONAKTIF</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="table-wrap">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th>Nama Kos</th>
+                        <th>Alamat</th>
+                        <th>Kontak</th>
+                        <th>Kamar</th>
+                        <th>Terisi</th>
+                        <th>Status</th>
+                        <th class="note-head">Catatan</th>
+                        <th>Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody id="kosBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section
+            id="page-kamar"
+            class="page"
+          >
+            <div class="panel">
+              <div class="panel-head">
+                <div><div class="panel-title">Data Kamar</div></div>
+                <button
+                  class="btn btn-primary"
+                  onclick="openKamarModal()"
+                >
+                  + Tambah Kamar
+                </button>
+              </div>
+              <div class="panel-body">
+                <div class="toolbar">
+                  <div class="field-inline">
+                    <select
+                      id="roomKosFilter"
+                      onchange="loadKamar()"
+                    >
+                      <option value="">Semua kos</option>
+                    </select>
+                  </div>
+                  <div class="field-inline">
+                    <select
+                      id="roomStatusFilter"
+                      onchange="loadKamar()"
+                    >
+                      <option value="">Semua status</option>
+                      <option>KOSONG</option>
+                      <option>DIHUNI</option>
+                      <option>SEGERA_JATUH_TEMPO</option>
+                      <option>TERLAMBAT</option>
+                      <option>PERBAIKAN</option>
+                      <option>TIDAK_TERSEDIA</option>
+                    </select>
+                  </div>
+                  <div class="field-inline">
+                    <input
+                      id="roomSearch"
+                      placeholder="Nomor/penghuni..."
+                      oninput="scheduleSearch('kamar')"
+                    />
+                  </div>
+                </div>
+                <div class="room-summary">
+                  <div><b id="roomTotal">0</b><span>Total kamar</span></div>
+                  <div><b id="roomOccupied">0</b><span>Terisi</span></div>
+                  <div><b id="roomEmpty">0</b><span>Kosong</span></div>
+                  <div><b id="roomDue">0</b><span>Perlu perhatian</span></div>
+                </div>
+                <div
+                  id="kamarBody"
+                  class="room-grid"
+                  aria-live="polite"
+                ></div>
+              </div>
+            </div>
+          </section>
+
+          <section
+            id="page-penghuni"
+            class="page"
+          >
+            <div class="panel">
+              <div class="panel-head">
+                <div class="panel-title">Data Penghuni</div>
+                <div class="actions">
+                  <button
+                    class="btn btn-ghost"
+                    onclick="openMoveHistory()"
+                  >
+                    Riwayat Pindah</button
+                  ><button
+                    class="btn btn-primary"
+                    onclick="openPenghuniModal()"
+                  >
+                    + Tambah Penghuni
+                  </button>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="toolbar">
+                  <div class="field-inline">
+                    <select
+                      id="tenantKosFilter"
+                      onchange="loadPenghuni()"
+                    >
+                      <option value="">Semua kos</option>
+                    </select>
+                  </div>
+                  <div class="field-inline">
+                    <select
+                      id="tenantStatusFilter"
+                      onchange="loadPenghuni()"
+                    >
+                      <option value="">Semua status</option>
+                      <option>AKTIF</option>
+                      <option>KELUAR</option>
+                      <option>ARSIP</option>
+                    </select>
+                  </div>
+                  <div class="field-inline">
+                    <input
+                      id="tenantSearch"
+                      placeholder="Nama / HP..."
+                      oninput="scheduleSearch('penghuni')"
+                    />
+                  </div>
+                </div>
+                <div class="table-wrap">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th>Nama</th>
+                        <th>Kos</th>
+                        <th>Kamar</th>
+                        <th>HP</th>
+                        <th>Masuk</th>
+                        <th>Masa Sewa</th>
+                        <th>Status</th>
+                        <th class="note-head">Catatan</th>
+                        <th>Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody id="penghuniBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section
+            id="page-pembayaran"
+            class="page"
+          >
+            <div class="panel">
+              <div class="panel-head">
+                <div class="panel-title">Pembayaran</div>
+                <button
+                  class="btn btn-primary"
+                  onclick="openPaymentModal()"
+                >
+                  + Catat Pembayaran
+                </button>
+              </div>
+              <div class="panel-body">
+                <div class="toolbar">
+                  <div class="field-inline">
+                    <select
+                      id="payKosFilter"
+                      onchange="loadPembayaran()"
+                    >
+                      <option value="">Semua kos</option>
+                    </select>
+                  </div>
+                  <div class="field-inline">
+                    <input
+                      id="payFrom"
+                      type="text"
+                      inputmode="numeric"
+                      maxlength="10"
+                      class="date-id"
+                      placeholder="DD-MM-YYYY"
+                      onchange="loadPembayaran()"
+                    />
+                  </div>
+                  <div class="field-inline">
+                    <input
+                      id="payTo"
+                      type="text"
+                      inputmode="numeric"
+                      maxlength="10"
+                      class="date-id"
+                      placeholder="DD-MM-YYYY"
+                      onchange="loadPembayaran()"
+                    />
+                  </div>
+                  <div class="field-inline">
+                    <input
+                      id="paySearch"
+                      placeholder="Nama / ID..."
+                      oninput="scheduleSearch('pembayaran')"
+                    />
+                  </div>
+                </div>
+                <div class="table-wrap">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th>Tanggal</th>
+                        <th>Penghuni</th>
+                        <th>Kamar</th>
+                        <th>Periode</th>
+                        <th>Tagihan dan Uang Masuk</th>
+                        <th>Status</th>
+                        <th class="note-head">Catatan</th>
+                        <th>Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody id="pembayaranBody"></tbody>
+                  </table>
+                </div>
+                <div class="page-controls">
+                  <button type="button" class="btn btn-ghost" id="payPrev" onclick="renderPembayaranPage(paymentPage-1)">Sebelumnya</button>
+                  <span id="payPageInfo" role="status"></span>
+                  <button type="button" class="btn btn-ghost" id="payNext" onclick="renderPembayaranPage(paymentPage+1)">Berikutnya</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section id="page-piutang" class="page">
+            <div class="cards">
+              <div class="stat"><div class="stat-label">Total piutang</div><div class="stat-value" id="utangTotal">—</div></div>
+              <div class="stat"><div class="stat-label">Sisa DP</div><div class="stat-value" id="utangDp">—</div></div>
+              <div class="stat"><div class="stat-label">Belum lunas</div><div class="stat-value" id="utangBelum">—</div></div>
+              <div class="stat"><div class="stat-label">Tagihan perlu audit</div><div class="stat-value" id="utangCek">—</div></div>
+            </div>
+            <div class="panel" style="margin-top:14px">
+              <div class="panel-head"><div><div class="panel-title">Daftar tagihan</div><div class="page-sub">Semua periode, termasuk penghuni yang sudah keluar.</div></div></div>
+              <div class="panel-body">
+                <div class="toolbar">
+                  <select id="piutangKosFilter" aria-label="Filter kos" onchange="loadPiutang()"><option value="">Semua kos</option></select>
+                  <select id="piutangStatus" aria-label="Filter tagihan" onchange="renderPiutang()"><option value="">Semua status</option><option value="SIAP">Siap ditagih</option><option value="TELAT">Masa sewa berakhir</option><option value="CEK">Perlu audit</option></select>
+                  <input id="piutangSearch" type="search" aria-label="Cari tagihan" placeholder="Cari penghuni atau kos" oninput="renderPiutang()">
+                </div>
+                <div class="notice" style="margin-bottom:12px">Total dihitung dari tagihan yang sudah direkonsiliasi. Baris perlu audit ditampilkan terpisah karena pencatatan kas harus diperiksa terlebih dahulu.</div>
+                <div class="table-wrap"><table class="table"><thead><tr><th>Penghuni</th><th>Kos / Kamar</th><th>Periode</th><th>Sisa tagihan</th><th>Status</th><th>Aksi</th></tr></thead><tbody id="piutangBody"></tbody></table></div>
+              </div>
+            </div>
+          </section>
+          <section
+            id="page-masa"
+            class="page"
+          >
+            <div class="cards">
+              <div class="stat">
+                <div class="stat-label">Aman</div>
+                <div
+                  id="mAman"
+                  class="stat-value"
+                >
+                  0
+                </div>
+              </div>
+              <div class="stat">
+                <div class="stat-label">Mendekati</div>
+                <div
+                  id="mDekat"
+                  class="stat-value"
+                >
+                  0
+                </div>
+              </div>
+              <div class="stat">
+                <div class="stat-label">Terlambat</div>
+                <div
+                  id="mLate"
+                  class="stat-value"
+                >
+                  0
+                </div>
+              </div>
+              <div class="stat">
+                <div class="stat-label">Belum Ada Sewa</div>
+                <div
+                  id="mNone"
+                  class="stat-value"
+                >
+                  0
+                </div>
+              </div>
+            </div>
+            <div
+              class="panel"
+              style="margin-top: 16px"
+            >
+              <div class="panel-head">
+                <div class="panel-title">Masa Sewa</div>
+                <div
+                  class="toolbar"
+                  style="margin: 0"
+                >
+                  <select
+                    id="masaFilter"
+                    onchange="loadMasaSewa()"
+                  >
+                    <option value="">Semua status</option>
+                    <option value="TERLAMBAT">Terlambat</option>
+                    <option value="MENDEKATI">Mendekati</option>
+                    <option value="BELUM_ADA_SEWA">Belum ada sewa</option>
+                    <option value="AMAN">Aman</option></select
+                  ><select
+                    id="masaKosFilter"
+                    onchange="loadMasaSewa()"
+                  >
+                    <option value="">Semua kos</option>
+                  </select>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="table">
+                  <thead>
+                    <tr>
+                      <th>Penghuni</th>
+                      <th>Kos</th>
+                      <th>Kamar</th>
+                      <th>Mulai</th>
+                      <th>Berakhir</th>
+                      <th>Sisa Hari</th>
+                      <th>Status</th>
+                      <th>Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody id="masaBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <section
+            id="page-pemasukan"
+            class="page"
+          >
+            <div class="panel">
+              <div class="panel-head">
+                <div class="panel-title">Pemasukan</div>
+                <button
+                  class="btn btn-primary"
+                  onclick="openMoneyModal('income')"
+                >
+                  + Tambah Pemasukan
+                </button>
+              </div>
+              <div class="panel-body">
+                <div class="toolbar">
+                  <select
+                    id="incKosFilter"
+                    onchange="loadPemasukan()"
+                  >
+                    <option value="">Semua kos</option></select
+                  ><input
+                    id="incFrom"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="10"
+                    class="date-id"
+                    placeholder="DD-MM-YYYY"
+                    onchange="loadPemasukan()"
+                  /><input
+                    id="incTo"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="10"
+                    class="date-id"
+                    placeholder="DD-MM-YYYY"
+                    onchange="loadPemasukan()"
+                  /><input
+                    id="incSearch"
+                    placeholder="Cari..."
+                    oninput="scheduleSearch('pemasukan')"
+                  />
+                </div>
+                <div
+                  id="incTotal"
+                  class="notice"
+                  style="margin-bottom: 12px"
+                >
+                  Total: Rp 0
+                </div>
+                <div class="table-wrap">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th>Tanggal</th>
+                        <th>Kos</th>
+                        <th>Kategori</th>
+                        <th>Keterangan</th>
+                        <th>Nominal</th>
+                        <th>Metode</th>
+                        <th class="note-head">Catatan</th>
+                        <th>Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody id="incBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section
+            id="page-pengeluaran"
+            class="page"
+          >
+            <div class="panel">
+              <div class="panel-head">
+                <div class="panel-title">Pengeluaran</div>
+                <button
+                  class="btn btn-primary"
+                  onclick="openMoneyModal('expense')"
+                >
+                  + Tambah Pengeluaran
+                </button>
+              </div>
+              <div class="panel-body">
+                <div class="toolbar">
+                  <select
+                    id="expKosFilter"
+                    onchange="loadPengeluaran()"
+                  >
+                    <option value="">Semua kos</option></select
+                  ><input
+                    id="expFrom"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="10"
+                    class="date-id"
+                    placeholder="DD-MM-YYYY"
+                    onchange="loadPengeluaran()"
+                  /><input
+                    id="expTo"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="10"
+                    class="date-id"
+                    placeholder="DD-MM-YYYY"
+                    onchange="loadPengeluaran()"
+                  /><input
+                    id="expSearch"
+                    placeholder="Cari..."
+                    oninput="scheduleSearch('pengeluaran')"
+                  />
+                </div>
+                <div
+                  id="expTotal"
+                  class="notice"
+                  style="margin-bottom: 12px"
+                >
+                  Total: Rp 0
+                </div>
+                <div class="table-wrap">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th>Tanggal</th>
+                        <th>Kos</th>
+                        <th>Kategori</th>
+                        <th>Keterangan</th>
+                        <th>Nominal</th>
+                        <th>Bukti</th>
+                        <th class="note-head">Catatan</th>
+                        <th>Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody id="expBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section
+            id="page-kategori"
+            class="page"
+          >
+            <div class="panel">
+              <div class="panel-head">
+                <div class="panel-title">Kategori Transaksi</div>
+                <button
+                  class="btn btn-primary"
+                  onclick="openCategoryModal()"
+                >
+                  + Tambah Kategori
+                </button>
+              </div>
+              <div class="panel-body">
+                <div class="toolbar">
+                  <select
+                    id="katJenis"
+                    onchange="loadKategori()"
+                  >
+                    <option value="">Semua jenis</option>
+                    <option value="PEMASUKAN">PEMASUKAN</option>
+                    <option value="PENGELUARAN">PENGELUARAN</option>
+                  </select>
+                </div>
+                <div class="table-wrap">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th>Jenis</th>
+                        <th>Nama Kategori</th>
+                        <th>Cakupan</th>
+                        <th>Status</th>
+                        <th>Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody id="katBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section
+            id="page-laporan"
+            class="page"
+          >
+            <div class="panel">
+              <div class="panel-head"><div class="panel-title">Laporan</div></div>
+              <div class="panel-body">
+                <div class="toolbar">
+                  <select id="reportType">
+                    <option value="kos">Laporan Kos</option>
+                    <option value="kamar">Laporan Kamar</option>
+                    <option value="penghuni">Laporan Penghuni</option>
+                    <option value="pembayaran">Laporan Pembayaran</option>
+                    <option value="audit_pembayaran">Audit Pembayaran</option>
+                    <option value="masa_sewa">Laporan Masa Sewa</option>
+                    <option value="pemasukan">Laporan Pemasukan</option>
+                    <option value="pengeluaran">Laporan Pengeluaran</option>
+                    <option value="kamar_kosong">Laporan Kamar Kosong</option>
+                    <option value="jatuh_tempo">Laporan Jatuh Tempo</option>
+                    <option value="penghuni_menunggak">Laporan Penghuni Terlambat</option>
+                    <option value="pendapatan_bersih">Pendapatan Bersih</option></select
+                  ><select id="reportKos">
+                    <option value="">Semua kos</option></select
+                  ><input
+                    id="reportFrom"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="10"
+                    class="date-id"
+                    placeholder="DD-MM-YYYY"
+                  /><input
+                    id="reportTo"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="10"
+                    class="date-id"
+                    placeholder="DD-MM-YYYY"
+                  /><button
+                    class="btn btn-light"
+                    onclick="runReport()"
+                  >
+                    Tampilkan</button
+                  ><button
+                    class="btn btn-ghost"
+                    onclick="downloadCsv()"
+                  >
+                    CSV</button
+                  ><button
+                    class="btn btn-ghost"
+                    onclick="downloadPdf()"
+                  >
+                    PDF
+                  </button>
+                </div>
+                <div
+                  id="reportSummary"
+                  class="split"
+                  style="margin-bottom: 12px"
+                ></div>
+                <div class="table-wrap">
+                  <table class="table">
+                    <thead id="reportHead"></thead>
+                    <tbody id="reportBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section
+            id="page-settings"
+            class="page"
+          >
+            <div class="grid-2">
+              <div class="panel">
+                <div class="panel-head"><div class="panel-title">Pengaturan Aplikasi</div></div>
+                <div class="panel-body">
+                  <form id="settingsForm">
+                    <div class="field"><label>Nama Aplikasi</label><input id="setAppName" /></div>
+                    <div class="field"><label>Nama Pemilik</label><input id="setOwner" /></div>
+                    <div class="field"><label>Nomor Kontak</label><input id="setPhone" /></div>
+                    <div class="field">
+                      <label>Alamat Usaha</label><textarea id="setAddress"></textarea>
+                    </div>
+                    <div class="field">
+                      <label>Reminder Hari</label
+                      ><input
+                        id="setReminder"
+                        type="number"
+                        min="0"
+                        max="90"
+                      />
+                    </div>
+                    <div class="field">
+                      <label>Footer Laporan</label><textarea id="setFooter"></textarea>
+                    </div>
+                    <button
+                      class="btn btn-primary"
+                      type="submit"
+                    >
+                      Simpan Pengaturan
+                    </button>
+                  </form>
+                </div>
+              </div>
+              <div class="panel">
+                <div class="panel-head"><div class="panel-title">Security Key</div></div>
+                <div class="panel-body">
+                  <form id="changeKeyForm">
+                    <div class="field">
+                      <label>Key Lama</label
+                      ><input
+                        id="oldKey"
+                        type="password"
+                      />
+                    </div>
+                    <div class="field">
+                      <label>Key Baru</label
+                      ><input
+                        id="newKey"
+                        type="password"
+                      />
+                    </div>
+                    <button
+                      class="btn btn-light"
+                      type="submit"
+                    >
+                      Ganti Security Key
+                    </button>
+                  </form>
+                  <hr style="border: 0; border-top: 1px solid var(--line); margin: 20px 0" />
+                  <div class="notice">
+                    <b>Backup Database</b>
+                    <p style="margin: 6px 0 10px; color: var(--muted)">
+                      Buat salinan Spreadsheet terbaru ke folder backup ARUNJATI.
+                    </p>
+                    <button
+                      class="btn btn-ghost"
+                      onclick="backupDb()"
+                    >
+                      Buat Backup
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section
+            id="page-log"
+            class="page"
+          >
+            <div class="panel">
+              <div class="panel-head">
+                <div class="panel-title">Aktivitas Pengguna</div>
+                <button
+                  class="btn btn-ghost"
+                  onclick="refreshCurrentPage()"
+                >
+                  Refresh
+                </button>
+              </div>
+              <div class="panel-body">
+                <div class="table-wrap">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th>Waktu</th>
+                        <th>Action</th>
+                        <th>Module</th>
+                        <th>Record</th>
+                        <th>Deskripsi</th>
+                      </tr>
+                    </thead>
+                    <tbody id="logBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+      <nav
+        id="bottomNav"
+        class="bottom-nav"
+        aria-label="Navigasi utama ponsel"
+      ></nav>
+    </section>
+
+    <div
+      id="modalBackdrop"
+      class="modal-backdrop"
+    >
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-head">
+          <div
+            id="modalTitle"
+            class="modal-title"
+          >
+            Form
+          </div>
+          <button
+            class="close"
+            aria-label="Tutup dialog"
+            onclick="closeModal()"
+          >
+            ×
+          </button>
+        </div>
+        <div
+          id="modalBody"
+          class="modal-body"
+        ></div>
+        <div
+          id="modalFoot"
+          class="modal-foot"
+        ></div>
+      </div>
+    </div>
+
+    <?!= include_('Script'); ?>
+  </body>
+</html>
